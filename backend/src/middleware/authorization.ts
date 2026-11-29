@@ -22,6 +22,8 @@ export const PERMISSIONS = [
   "customers:write",
   "orders:read",
   "orders:write",
+  "inventory:read",
+  "inventory:write",
   "payments:read",
   "payments:manage",
   "refunds:read",
@@ -50,6 +52,8 @@ const ROLE_PERMISSIONS: Record<
     "customers:write",
     "orders:read",
     "orders:write",
+    "inventory:read",
+    "inventory:write",
     "analytics:read",
     "reports:read",
     "payments:read",
@@ -62,6 +66,7 @@ const ROLE_PERMISSIONS: Record<
     "products:read",
     "customers:read",
     "orders:read",
+    "inventory:read",
     "payments:read",
     "refunds:read",
     "reports:read",
@@ -72,6 +77,7 @@ const ROLE_PERMISSIONS: Record<
     "products:read",
     "customers:read",
     "orders:read",
+    "inventory:read",
   ],
 };
 

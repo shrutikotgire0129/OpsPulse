@@ -47,6 +47,8 @@ test("MANAGER can manage daily business operations but not administration", () =
     "customers:write",
     "orders:read",
     "orders:write",
+    "inventory:read",
+    "inventory:write",
     "analytics:read",
     "reports:read",
     "payments:read",
@@ -76,6 +78,7 @@ test("ANALYST has read-only analytics and reporting permissions", () => {
     "products:read",
     "customers:read",
     "orders:read",
+    "inventory:read",
     "payments:read",
     "refunds:read",
     "reports:read",
@@ -98,6 +101,7 @@ test("MEMBER has limited read-only operational permissions", () => {
     "products:read",
     "customers:read",
     "orders:read",
+    "inventory:read",
   ] as const;
 
   for (const permission of allowed) {

@@ -44,6 +44,12 @@ enum ProductStatus {
   ARCHIVED
 }
 
+enum StockMovementType {
+  IN
+  OUT
+  ADJUSTMENT
+}
+
 enum CustomerStatus {
   ACTIVE
   ARCHIVED
@@ -69,6 +75,7 @@ model User {
   memberships Membership[]
   sessions    Session[]
   invitations Invitation[] @relation("InvitationCreator")
+  stockMovements StockMovement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -94,6 +101,9 @@ model Organization {
 
   orders   Order[]
   payments Payment[]
+
+  inventoryItems InventoryItem[]
+  stockMovements StockMovement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -215,6 +225,7 @@ model Product {
   updatedAt DateTime @updatedAt
 
   orderItems OrderItem[]
+  inventoryItem InventoryItem?
 
   @@unique([id, organizationId])
   @@unique([organizationId, slug])
@@ -513,4 +524,58 @@ model PaymentProviderEvent {
   @@unique([organizationId, provider, eventId])
   @@index([organizationId, paymentId, createdAt])
   @@index([organizationId, processedAt])
+}
+
+// --------------------------------------------------
+// INVENTORY MANAGEMENT
+// --------------------------------------------------
+
+model InventoryItem {
+  id             String @id @default(cuid())
+  organizationId String
+  productId      String
+
+  onHand       Decimal @default(0) @db.Decimal(19, 4)
+  reserved     Decimal @default(0) @db.Decimal(19, 4)
+  reorderLevel Decimal @default(0) @db.Decimal(19, 4)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  product      Product      @relation(fields: [productId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  movements StockMovement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([id, organizationId])
+  @@unique([productId, organizationId])
+  @@index([organizationId, productId])
+  @@index([organizationId, onHand])
+}
+
+model StockMovement {
+  id              String @id @default(cuid())
+  organizationId  String
+  inventoryItemId String
+
+  type     StockMovementType
+  quantity Decimal @db.Decimal(19, 4)
+
+  reason        String  @db.VarChar(150)
+  referenceType String? @db.VarChar(50)
+  referenceId   String? @db.VarChar(100)
+  notes         String? @db.Text
+
+  createdById String?
+
+  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy     User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([inventoryItemId, createdAt])
+  @@index([organizationId, type, createdAt])
+  @@index([referenceType, referenceId])
 }

@@ -127,7 +127,9 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                         ? "/products"
                         : item.name === "Customers"
                           ? "/customers"
-                          : "#";
+                          : item.name === "Inventory"
+                            ? "/inventory"
+                            : "#";
 
                 const isActive = pathname === href && href !== "#";
 
