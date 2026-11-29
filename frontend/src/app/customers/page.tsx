@@ -13,7 +13,6 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
-  UserRound,
   Users,
   X,
 } from "lucide-react";

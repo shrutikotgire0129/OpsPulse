@@ -121,11 +121,13 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                 const href =
                   item.name === "Dashboard"
                     ? "/"
-                    : item.name === "Products"
-                      ? "/products"
-                      : item.name === "Customers"
-                        ? "/customers"
-                        : "#";
+                    : item.name === "Orders"
+                      ? "/orders"
+                      : item.name === "Products"
+                        ? "/products"
+                        : item.name === "Customers"
+                          ? "/customers"
+                          : "#";
 
                 const isActive = pathname === href && href !== "#";
 
@@ -143,12 +145,6 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                   >
                     <Icon size={17} strokeWidth={1.8} />
                     {item.name}
-
-                    {item.name === "Orders" && (
-                      <span className="ml-auto rounded-md bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500">
-                        12
-                      </span>
-                    )}
                   </a>
                 );
               })}
