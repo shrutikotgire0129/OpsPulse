@@ -8,7 +8,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { navigation } from "@/lib/dashboard-data";
 import { useAuth } from "@/lib/auth-context";
 
@@ -28,6 +28,7 @@ function getInitials(name: string): string {
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
+  const pathname = usePathname();
 
   const {
     user,
@@ -117,14 +118,25 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               {group.items.map((item) => {
                 const Icon = item.icon;
 
+                const href =
+                  item.name === "Dashboard"
+                    ? "/"
+                    : item.name === "Products"
+                      ? "/products"
+                      : item.name === "Customers"
+                        ? "/customers"
+                        : "#";
+
+                const isActive = pathname === href && href !== "#";
+
                 return (
                   <a
                     key={item.name}
-                    href={item.active ? "/" : "#"}
-                    aria-current={item.active ? "page" : undefined}
+                    href={href}
+                    aria-current={isActive ? "page" : undefined}
                     onClick={onNavigate}
                     className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-colors ${
-                      item.active
+                      isActive
                         ? "bg-[#F1ECFA] text-[#7955C8]"
                         : "text-slate-500 hover:bg-[#F8F7FA] hover:text-[#6247AA]"
                     }`}
