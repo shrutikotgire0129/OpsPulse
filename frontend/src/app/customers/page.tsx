@@ -4,8 +4,6 @@ import { useState, type FormEvent } from "react";
 import {
   Archive,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Mail,
   Pencil,
   Plus,
@@ -28,6 +26,10 @@ import {
   type CustomersFilters,
   type UpdateCustomerInput,
 } from "@/hooks/use-customers";
+import { DataPagination } from "@/components/shared/data-pagination";
+import { useDataFilters } from "@/hooks/use-data-filters";
+import { DataFetchState } from "@/components/shared/data-fetch-state";
+import { useDialogAccessibility } from "@/hooks/use-dialog-accessibility";
 
 const INITIAL_FILTERS: CustomersFilters = {
   page: 1,
@@ -73,8 +75,16 @@ export default function CustomersPage() {
   const { selectedOrganization } = useAuth();
   const organizationId = selectedOrganization?.id ?? null;
 
-  const [filters, setFilters] = useState<CustomersFilters>(INITIAL_FILTERS);
-  const [searchInput, setSearchInput] = useState("");
+  const {
+    filters,
+    setFilters,
+    searchInput,
+    setSearchInput,
+    updateFilter,
+    applySearch,
+    clearFilters,
+    updateSort,
+  } = useDataFilters(INITIAL_FILTERS);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [pendingAction, setPendingAction] = useState<CustomerAction | null>(
@@ -88,41 +98,15 @@ export default function CustomersPage() {
     selectedOrganization?.role === "ADMIN" ||
     selectedOrganization?.role === "MANAGER";
 
-  function updateFilter<K extends keyof CustomersFilters>(
-    key: K,
-    value: CustomersFilters[K],
-  ) {
-    setFilters((current) => ({
-      ...current,
-      [key]: value,
-      page: 1,
-    }));
-  }
-
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    setFilters((current) => ({
-      ...current,
-      search: searchInput.trim(),
-      page: 1,
-    }));
-  }
-
-  function clearFilters() {
-    setSearchInput("");
-    setFilters(INITIAL_FILTERS);
+    applySearch();
   }
 
   function handleSortChange(value: string) {
     const [sortBy, sortOrder] = value.split(":");
 
-    setFilters((current) => ({
-      ...current,
-      sortBy: sortBy as CustomerSortField,
-      sortOrder: sortOrder as "asc" | "desc",
-      page: 1,
-    }));
+    updateSort(sortBy as CustomerSortField, sortOrder as "asc" | "desc");
   }
 
   async function handleCreateCustomer(input: CreateCustomerInput) {
@@ -318,40 +302,21 @@ export default function CustomersPage() {
             </label>
           </div>
 
-          {customers.status === "loading" && (
-            <div className="flex min-h-64 flex-col items-center justify-center gap-3 px-5 text-center">
-              <RefreshCw className="h-6 w-6 animate-spin text-[#7955C8]" />
-              <p className="text-sm text-slate-500">Loading customers...</p>
-            </div>
-          )}
-
-          {customers.status === "error" && (
-            <div className="flex min-h-64 flex-col items-center justify-center gap-3 px-5 text-center">
-              <div className="rounded-full bg-red-50 p-3 text-red-600">
-                <Users className="h-6 w-6" />
-              </div>
-
-              <div>
-                <h3 className="font-medium text-slate-900">
-                  Unable to load customers
-                </h3>
-                <p className="mt-1 max-w-md text-sm text-slate-500">
-                  {customers.error.message}
-                </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  Error code: {customers.error.code}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={customers.retry}
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                <RefreshCw className="h-4 w-4" />
-                Try again
-              </button>
-            </div>
+          {(customers.status === "loading" || customers.status === "error") && (
+            <DataFetchState
+              status={customers.status}
+              variant="standard"
+              loadingMessage="Loading customers..."
+              errorTitle="Unable to load customers"
+              errorMessage={
+                customers.status === "error" ? customers.error.message : ""
+              }
+              errorCode={
+                customers.status === "error" ? customers.error.code : undefined
+              }
+              errorIcon={<Users className="h-6 w-6" />}
+              onRetry={customers.retry}
+            />
           )}
 
           {customers.status === "success" &&
@@ -573,42 +538,18 @@ export default function CustomersPage() {
                     of {customers.data.pagination.total} customers
                   </p>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!customers.data.pagination.hasPreviousPage}
-                      onClick={() =>
-                        setFilters((current) => ({
-                          ...current,
-                          page: current.page - 1,
-                        }))
-                      }
-                      className="inline-flex h-9 items-center gap-1 rounded-lg border border-border px-3 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                      Previous
-                    </button>
-
-                    <span className="px-2 text-sm tabular-nums text-slate-600">
-                      Page {customers.data.pagination.page} of{" "}
-                      {customers.data.pagination.totalPages}
-                    </span>
-
-                    <button
-                      type="button"
-                      disabled={!customers.data.pagination.hasNextPage}
-                      onClick={() =>
-                        setFilters((current) => ({
-                          ...current,
-                          page: current.page + 1,
-                        }))
-                      }
-                      className="inline-flex h-9 items-center gap-1 rounded-lg border border-border px-3 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Next
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                  </div>
+                  <DataPagination
+                    page={customers.data.pagination.page}
+                    totalPages={customers.data.pagination.totalPages}
+                    hasPreviousPage={customers.data.pagination.hasPreviousPage}
+                    hasNextPage={customers.data.pagination.hasNextPage}
+                    onPageChange={(page) =>
+                      setFilters((current) => ({
+                        ...current,
+                        page,
+                      }))
+                    }
+                  />
                 </div>
               </>
             )}
@@ -697,6 +638,11 @@ function CustomerFormDialog({
 
   const isSubmitting =
     mode === "create" ? createStatus === "loading" : updateStatus === "loading";
+
+  const dialogRef = useDialogAccessibility({
+    onClose,
+    canClose: !isSubmitting,
+  });
 
   const apiError = mode === "create" ? createError : updateError;
 
@@ -797,6 +743,8 @@ function CustomerFormDialog({
       }}
     >
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="customer-form-title"
@@ -998,6 +946,10 @@ function CustomerActionDialog({
   onConfirm,
 }: CustomerActionDialogProps) {
   const isSubmitting = actionStatus === "loading";
+  const dialogRef = useDialogAccessibility({
+    onClose,
+    canClose: !isSubmitting,
+  });
 
   const config = {
     archive: {
@@ -1044,6 +996,8 @@ function CustomerActionDialog({
       <section
         role="dialog"
         aria-modal="true"
+        ref={dialogRef}
+        tabIndex={-1}
         aria-labelledby="customer-action-title"
         className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl sm:p-6"
       >

@@ -8,7 +8,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { apiRequest, ApiError } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { apiRequest, ApiError, setUnauthorizedHandler } from "@/lib/api";
 
 export type OrganizationRole =
   | "OWNER"
@@ -66,6 +67,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [organizations, setOrganizations] = useState<AuthOrganization[]>([]);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState<
@@ -95,6 +97,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOrganizations([]);
     setSelectedOrganizationId(null);
   }, []);
+
+  const handleUnauthorized = useCallback(() => {
+    queryClient.clear();
+    clearSession();
+    setError(null);
+    setStatus("unauthenticated");
+  }, [clearSession, queryClient]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(handleUnauthorized);
+
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, [handleUnauthorized]);
 
   const refreshSession = useCallback(async () => {
     setError(null);
@@ -201,10 +218,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
       });
     } finally {
+      queryClient.clear();
       clearSession();
       setStatus("unauthenticated");
     }
-  }, [clearSession]);
+  }, [clearSession, queryClient]);
 
   const selectOrganization = useCallback(
     (organizationId: string) => {

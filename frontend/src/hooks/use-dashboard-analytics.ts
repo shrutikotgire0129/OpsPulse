@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "@/lib/api";
 
 export type DashboardRange = "7d" | "30d" | "90d" | "12m";
@@ -49,10 +49,24 @@ interface AnalyticsError {
   status: number;
 }
 
-type AnalyticsState =
-  | { status: "loading" }
-  | { status: "success"; data: DashboardAnalytics }
-  | { status: "error"; error: AnalyticsError };
+function normalizeAnalyticsError(cause: unknown): AnalyticsError {
+  if (cause instanceof ApiError) {
+    return {
+      message: cause.message,
+      code: cause.code,
+      status: cause.status,
+    };
+  }
+
+  return {
+    message:
+      cause instanceof Error
+        ? cause.message
+        : "Unable to load dashboard analytics.",
+    code: "UNKNOWN_ERROR",
+    status: 0,
+  };
+}
 
 export function useDashboardAnalytics(
   organizationId: string | null,
@@ -60,90 +74,64 @@ export function useDashboardAnalytics(
   startDate?: string,
   endDate?: string,
 ) {
-  const [retryCount, setRetryCount] = useState(0);
+  const query = useQuery({
+    queryKey: [
+      "dashboard-analytics",
+      organizationId,
+      range,
+      startDate ?? null,
+      endDate ?? null,
+    ],
+    queryFn: async ({ signal }): Promise<DashboardAnalytics> => {
+      const params = new URLSearchParams();
 
-  const retry = useCallback(() => {
-    setRetryCount((count) => count + 1);
-  }, []);
+      params.set("range", range);
 
-  const requestKey = [
-    organizationId ?? "",
-    range,
-    startDate ?? "",
-    endDate ?? "",
-    retryCount,
-  ].join("|");
+      if (startDate && endDate) {
+        params.set("startDate", startDate);
+        params.set("endDate", endDate);
+      }
 
-  const [state, setState] = useState<{
-    requestKey: string;
-    result: AnalyticsState;
-  } | null>(null);
+      return apiRequest<DashboardAnalytics>(
+        `/api/v1/analytics/dashboard?${params.toString()}`,
+        {
+          organizationId: organizationId!,
+          signal,
+        },
+      );
+    },
+    enabled: Boolean(organizationId),
+    retry: (failureCount, error) => {
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        return false;
+      }
 
-  useEffect(() => {
-    if (!organizationId) {
-      return;
-    }
+      return failureCount < 1;
+    },
+  });
 
-    let active = true;
+  const retry = () => {
+    void query.refetch();
+  };
 
-    const params = new URLSearchParams();
-
-    params.set("range", range);
-
-    if (startDate && endDate) {
-      params.set("startDate", startDate);
-      params.set("endDate", endDate);
-    }
-
-    apiRequest<DashboardAnalytics>(
-      `/api/v1/analytics/dashboard?${params.toString()}`,
-      { organizationId },
-    )
-      .then((data) => {
-        if (!active) return;
-
-        setState({
-          requestKey,
-          result: { status: "success", data },
-        });
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-
-        const error =
-          cause instanceof ApiError
-            ? {
-                message: cause.message,
-                code: cause.code,
-                status: cause.status,
-              }
-            : {
-                message:
-                  cause instanceof Error
-                    ? cause.message
-                    : "Unable to load dashboard analytics.",
-                code: "UNKNOWN_ERROR",
-                status: 0,
-              };
-
-        setState({
-          requestKey,
-          result: { status: "error", error },
-        });
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [organizationId, range, startDate, endDate, requestKey, retryCount]);
-
-  if (!organizationId) {
+  if (!organizationId || query.isPending) {
     return { status: "loading", retry } as const;
   }
 
-  if (!state || state.requestKey !== requestKey) {
-    return { status: "loading", retry } as const;
+  if (query.isError) {
+    return {
+      status: "error",
+      error: normalizeAnalyticsError(query.error),
+      retry,
+    } as const;
   }
 
-  return { ...state.result, retry };
+  return {
+    status: "success",
+    data: query.data,
+    retry,
+  } as const;
 }

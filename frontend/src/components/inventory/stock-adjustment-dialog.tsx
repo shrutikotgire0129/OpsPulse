@@ -14,6 +14,7 @@ import type {
   InventoryItem,
   StockMovementType,
 } from "@/hooks/use-inventory";
+import { useDialogAccessibility } from "@/hooks/use-dialog-accessibility";
 
 interface StockAdjustmentDialogProps {
   product: InventoryItem;
@@ -124,6 +125,11 @@ export function StockAdjustmentDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const dialogRef = useDialogAccessibility({
+    onClose,
+    canClose: !submitting,
+  });
+
   const quantityError = quantity ? validateQuantity(quantity, type) : null;
 
   const parsedQuantity = Number(quantity);
@@ -232,6 +238,8 @@ export function StockAdjustmentDialog({
       }}
     >
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="stock-adjustment-title"

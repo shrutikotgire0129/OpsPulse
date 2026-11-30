@@ -18,6 +18,7 @@ import {
   type StockMovementType,
   type StockMovementsResponse,
 } from "@/hooks/use-inventory";
+import { useDialogAccessibility } from "@/hooks/use-dialog-accessibility";
 
 type MovementOptions = {
   page?: number;
@@ -120,6 +121,10 @@ export function InventoryDetailDialog({
 
   const [movementPage, setMovementPage] = useState(1);
 
+  const dialogRef = useDialogAccessibility({
+    onClose,
+  });
+
   useEffect(() => {
     let active = true;
 
@@ -184,6 +189,8 @@ export function InventoryDetailDialog({
       }}
     >
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="inventory-detail-title"

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "@/lib/api";
 
 export type ProductStatus = "DRAFT" | "ACTIVE" | "ARCHIVED";
@@ -83,11 +84,6 @@ export interface ProductsError {
   code: string;
   status: number;
 }
-
-type ProductsState =
-  | { status: "loading" }
-  | { status: "success"; data: ProductsResponse }
-  | { status: "error"; error: ProductsError };
 
 type MutationStatus = "idle" | "loading" | "success" | "error";
 
@@ -251,84 +247,60 @@ export function useProducts(
     ...filters,
   };
 
-  const requestKey = JSON.stringify({
-    organizationId,
-    ...normalizedFilters,
-    retryCount,
-    mutationCount,
-  });
-
-  const [state, setState] = useState<{
-    requestKey: string;
-    result: ProductsState;
-  } | null>(null);
-
-  useEffect(() => {
-    if (!organizationId) {
-      return;
-    }
-
-    let active = true;
-
-    const params = new URLSearchParams();
-
-    params.set("page", String(normalizedFilters.page));
-    params.set("limit", String(normalizedFilters.limit));
-    params.set("sortBy", normalizedFilters.sortBy);
-    params.set("sortOrder", normalizedFilters.sortOrder);
-
-    if (normalizedFilters.search.trim()) {
-      params.set("search", normalizedFilters.search.trim());
-    }
-
-    if (normalizedFilters.categoryId) {
-      params.set("categoryId", normalizedFilters.categoryId);
-    }
-
-    if (normalizedFilters.status) {
-      params.set("status", normalizedFilters.status);
-    }
-
-    apiRequest<ProductsResponse>(`/api/v1/products?${params.toString()}`, {
+  const query = useQuery({
+    queryKey: [
+      "products",
       organizationId,
-    })
-      .then((data) => {
-        if (!active) return;
+      normalizedFilters.page,
+      normalizedFilters.limit,
+      normalizedFilters.search.trim(),
+      normalizedFilters.categoryId,
+      normalizedFilters.status,
+      normalizedFilters.sortBy,
+      normalizedFilters.sortOrder,
+      retryCount,
+      mutationCount,
+    ],
+    queryFn: async ({ signal }): Promise<ProductsResponse> => {
+      const params = new URLSearchParams();
 
-        setState({
-          requestKey,
-          result: {
-            status: "success",
-            data,
-          },
-        });
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
+      params.set("page", String(normalizedFilters.page));
+      params.set("limit", String(normalizedFilters.limit));
+      params.set("sortBy", normalizedFilters.sortBy);
+      params.set("sortOrder", normalizedFilters.sortOrder);
 
-        setState({
-          requestKey,
-          result: {
-            status: "error",
-            error: normalizeProductsError(cause),
-          },
-        });
-      });
+      if (normalizedFilters.search.trim()) {
+        params.set("search", normalizedFilters.search.trim());
+      }
 
-    return () => {
-      active = false;
-    };
-  }, [
-    organizationId,
-    normalizedFilters.page,
-    normalizedFilters.limit,
-    normalizedFilters.search,
-    normalizedFilters.categoryId,
-    normalizedFilters.status,
-    normalizedFilters.sortBy,
-    normalizedFilters.sortOrder,
-    requestKey,
-  ]);
+      if (normalizedFilters.categoryId) {
+        params.set("categoryId", normalizedFilters.categoryId);
+      }
+
+      if (normalizedFilters.status) {
+        params.set("status", normalizedFilters.status);
+      }
+
+      return apiRequest<ProductsResponse>(
+        `/api/v1/products?${params.toString()}`,
+        {
+          organizationId: organizationId!,
+          signal,
+        },
+      );
+    },
+    enabled: Boolean(organizationId),
+    retry: (failureCount, error) => {
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        return false;
+      }
+
+      return failureCount < 1;
+    },
+  });
 
   const mutationState = {
     retry,
@@ -344,22 +316,24 @@ export function useProducts(
     archiveError,
   };
 
-  if (!organizationId) {
+  if (!organizationId || query.isPending) {
     return {
       status: "loading",
       ...mutationState,
     } as const;
   }
 
-  if (!state || state.requestKey !== requestKey) {
+  if (query.isError) {
     return {
-      status: "loading",
+      status: "error",
+      error: normalizeProductsError(query.error),
       ...mutationState,
     } as const;
   }
 
   return {
-    ...state.result,
+    status: "success",
+    data: query.data,
     ...mutationState,
-  };
+  } as const;
 }

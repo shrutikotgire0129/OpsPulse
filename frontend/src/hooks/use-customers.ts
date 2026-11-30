@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "@/lib/api";
 
 export type CustomerStatus = "ACTIVE" | "ARCHIVED";
@@ -79,11 +80,6 @@ export interface CustomersError {
   status: number;
   details?: unknown;
 }
-
-type CustomersState =
-  | { status: "loading" }
-  | { status: "success"; data: CustomersResponse }
-  | { status: "error"; error: CustomersError };
 
 type MutationStatus = "idle" | "loading" | "success" | "error";
 
@@ -252,79 +248,55 @@ export function useCustomers(
     ...filters,
   };
 
-  const requestKey = JSON.stringify({
-    organizationId,
-    ...normalizedFilters,
-    retryCount,
-    mutationCount,
-  });
-
-  const [state, setState] = useState<{
-    requestKey: string;
-    result: CustomersState;
-  } | null>(null);
-
-  useEffect(() => {
-    if (!organizationId) {
-      return;
-    }
-
-    let active = true;
-
-    const params = new URLSearchParams();
-
-    params.set("page", String(normalizedFilters.page));
-    params.set("limit", String(normalizedFilters.limit));
-    params.set("sortBy", normalizedFilters.sortBy);
-    params.set("sortOrder", normalizedFilters.sortOrder);
-
-    if (normalizedFilters.search.trim()) {
-      params.set("search", normalizedFilters.search.trim());
-    }
-
-    if (normalizedFilters.status) {
-      params.set("status", normalizedFilters.status);
-    }
-
-    apiRequest<CustomersResponse>(`/api/v1/customers?${params.toString()}`, {
+  const query = useQuery({
+    queryKey: [
+      "customers",
       organizationId,
-    })
-      .then((data) => {
-        if (!active) return;
+      normalizedFilters.page,
+      normalizedFilters.limit,
+      normalizedFilters.search.trim(),
+      normalizedFilters.status,
+      normalizedFilters.sortBy,
+      normalizedFilters.sortOrder,
+      retryCount,
+      mutationCount,
+    ],
+    queryFn: async ({ signal }): Promise<CustomersResponse> => {
+      const params = new URLSearchParams();
 
-        setState({
-          requestKey,
-          result: {
-            status: "success",
-            data,
-          },
-        });
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
+      params.set("page", String(normalizedFilters.page));
+      params.set("limit", String(normalizedFilters.limit));
+      params.set("sortBy", normalizedFilters.sortBy);
+      params.set("sortOrder", normalizedFilters.sortOrder);
 
-        setState({
-          requestKey,
-          result: {
-            status: "error",
-            error: normalizeCustomersError(cause),
-          },
-        });
-      });
+      if (normalizedFilters.search.trim()) {
+        params.set("search", normalizedFilters.search.trim());
+      }
 
-    return () => {
-      active = false;
-    };
-  }, [
-    organizationId,
-    normalizedFilters.page,
-    normalizedFilters.limit,
-    normalizedFilters.search,
-    normalizedFilters.status,
-    normalizedFilters.sortBy,
-    normalizedFilters.sortOrder,
-    requestKey,
-  ]);
+      if (normalizedFilters.status) {
+        params.set("status", normalizedFilters.status);
+      }
+
+      return apiRequest<CustomersResponse>(
+        `/api/v1/customers?${params.toString()}`,
+        {
+          organizationId: organizationId!,
+          signal,
+        },
+      );
+    },
+    enabled: Boolean(organizationId),
+    retry: (failureCount, error) => {
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        return false;
+      }
+
+      return failureCount < 1;
+    },
+  });
 
   const mutationState = {
     retry,
@@ -342,22 +314,24 @@ export function useCustomers(
     deleteError,
   };
 
-  if (!organizationId) {
+  if (!organizationId || query.isPending) {
     return {
       status: "loading",
       ...mutationState,
     } as const;
   }
 
-  if (!state || state.requestKey !== requestKey) {
+  if (query.isError) {
     return {
-      status: "loading",
+      status: "error",
+      error: normalizeCustomersError(query.error),
       ...mutationState,
     } as const;
   }
 
   return {
-    ...state.result,
+    status: "success",
+    data: query.data,
     ...mutationState,
-  };
+  } as const;
 }

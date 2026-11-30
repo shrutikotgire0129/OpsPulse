@@ -10,7 +10,6 @@ import {
   Eye,
   LoaderCircle,
   Package,
-  RefreshCw,
   Search,
   ShoppingBag,
   X,
@@ -26,6 +25,8 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { CreateOrderDialog } from "@/components/orders/create-order-dialog";
 import type { CreateOrderInput } from "@/hooks/use-orders";
+import { DataFetchState } from "@/components/shared/data-fetch-state";
+import { useDialogAccessibility } from "@/hooks/use-dialog-accessibility";
 
 const STATUS_OPTIONS: { value: OrderStatus | ""; label: string }[] = [
   { value: "", label: "All statuses" },
@@ -114,6 +115,10 @@ function OrderDetailsDialog({
   error: string | null;
   onClose: () => void;
 }) {
+  const dialogRef = useDialogAccessibility({
+    onClose,
+  });
+
   if (!loading && !order && !error) return null;
 
   return (
@@ -124,6 +129,8 @@ function OrderDetailsDialog({
       }}
     >
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="order-details-title"
@@ -550,33 +557,18 @@ export default function OrdersPage() {
             )}
           </div>
 
-          {orders.status === "loading" && (
-            <div className="flex min-h-64 items-center justify-center gap-2 text-sm text-slate-500">
-              <LoaderCircle size={18} className="animate-spin" />
-              Loading orders...
-            </div>
-          )}
-
-          {orders.status === "error" && (
-            <div className="flex min-h-64 flex-col items-center justify-center px-5 text-center">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 text-rose-600">
-                <AlertCircle size={20} />
-              </div>
-              <h3 className="mt-3 text-sm font-semibold text-slate-900">
-                Unable to load orders
-              </h3>
-              <p className="mt-1 max-w-md text-sm text-slate-500">
-                {orders.error.message}
-              </p>
-              <button
-                type="button"
-                onClick={orders.retry}
-                className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                <RefreshCw size={14} />
-                Try again
-              </button>
-            </div>
+          {(orders.status === "loading" || orders.status === "error") && (
+            <DataFetchState
+              status={orders.status}
+              variant="compact"
+              loadingMessage="Loading orders..."
+              errorTitle="Unable to load orders"
+              errorMessage={
+                orders.status === "error" ? orders.error.message : ""
+              }
+              errorIcon={<AlertCircle size={20} />}
+              onRetry={orders.retry}
+            />
           )}
 
           {orders.status === "success" && orders.data.items.length === 0 && (
@@ -747,15 +739,17 @@ export default function OrdersPage() {
         </section>
       </main>
 
-      <OrderDetailsDialog
-        order={selectedOrder}
-        loading={detailLoading}
-        error={detailError}
-        onClose={() => {
-          setSelectedOrder(null);
-          setDetailError(null);
-        }}
-      />
+      {(selectedOrder || detailLoading || detailError) && (
+        <OrderDetailsDialog
+          order={selectedOrder}
+          loading={detailLoading}
+          error={detailError}
+          onClose={() => {
+            setSelectedOrder(null);
+            setDetailError(null);
+          }}
+        />
+      )}
 
       {isCreateOpen && organizationId && selectedOrganization && (
         <CreateOrderDialog

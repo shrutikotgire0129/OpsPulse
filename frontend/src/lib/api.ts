@@ -2,6 +2,14 @@ const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"
 ).replace(/\/+$/, "");
 
+type UnauthorizedHandler = () => void;
+
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
+  unauthorizedHandler = handler;
+}
+
 export interface ApiMeta {
   requestId?: string;
 }
@@ -99,12 +107,20 @@ export async function apiRequest<T>(
       credentials: "include",
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  } catch {
+  } catch (cause: unknown) {
+    if (cause instanceof Error && cause.name === "AbortError") {
+      throw cause;
+    }
+
     throw new ApiError(
       0,
       "NETWORK_ERROR",
       "Unable to connect to the OpsPulse server. Check your connection and try again.",
     );
+  }
+
+  if (response.status === 401 && !path.startsWith("/api/v1/auth/")) {
+    unauthorizedHandler?.();
   }
 
   let payload: unknown;

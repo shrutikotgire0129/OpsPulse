@@ -55,21 +55,20 @@ export function AppHeader({ onMenuClick }: AppHeaderProps) {
           </span>
         </div>
 
-        <button
-          type="button"
-          aria-label="Notifications"
-          className="relative flex size-9 items-center justify-center rounded-lg border border-border text-slate-500 hover:bg-slate-50"
+        <div
+          aria-hidden="true"
+          className="relative flex size-9 items-center justify-center rounded-lg border border-border text-slate-500"
         >
           <Bell size={17} />
           <span className="absolute right-2 top-2 size-1.5 rounded-full bg-red-500" />
-        </button>
+        </div>
 
         <div
           title={user?.name ?? "User"}
-          aria-label={`Signed in as ${user?.name ?? "User"}`}
           className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#F1ECFA] text-xs font-bold text-[#7955C8]"
         >
-          {initials}
+          <span aria-hidden="true">{initials}</span>
+          <span className="sr-only">Signed in as {user?.name ?? "User"}</span>
         </div>
       </div>
     </header>

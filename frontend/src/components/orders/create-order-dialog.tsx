@@ -13,6 +13,7 @@ import {
 import { type CreateOrderInput, type Order } from "@/hooks/use-orders";
 import { useProducts, type Product } from "@/hooks/use-products";
 import { useCustomers } from "@/hooks/use-customers";
+import { useDialogAccessibility } from "@/hooks/use-dialog-accessibility";
 
 interface CreateOrderDialogProps {
   organizationId: string;
@@ -65,6 +66,11 @@ export function CreateOrderDialog({
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const dialogRef = useDialogAccessibility({
+    onClose,
+    canClose: !submitting,
+  });
 
   const products = useProducts(organizationId, {
     page: 1,
@@ -242,6 +248,8 @@ export function CreateOrderDialog({
       }}
     >
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-order-title"

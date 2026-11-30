@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "@/lib/api";
 
 export type OrderStatus =
@@ -130,11 +131,6 @@ export interface OrdersError {
   details?: unknown;
 }
 
-type OrdersState =
-  | { status: "loading" }
-  | { status: "success"; data: OrdersResponse }
-  | { status: "error"; error: OrdersError };
-
 type MutationStatus = "idle" | "loading" | "success" | "error";
 
 const DEFAULT_FILTERS: OrdersFilters = {
@@ -217,84 +213,57 @@ export function useOrders(
     ...filters,
   };
 
-  const requestKey = JSON.stringify({
-    organizationId,
-    ...normalizedFilters,
-    retryCount,
-    mutationCount,
-  });
-
-  const [state, setState] = useState<{
-    requestKey: string;
-    result: OrdersState;
-  } | null>(null);
-
-  useEffect(() => {
-    if (!organizationId) {
-      return;
-    }
-
-    let active = true;
-
-    const params = new URLSearchParams();
-
-    params.set("page", String(normalizedFilters.page));
-    params.set("limit", String(normalizedFilters.limit));
-    params.set("sortBy", normalizedFilters.sortBy);
-    params.set("sortOrder", normalizedFilters.sortOrder);
-
-    if (normalizedFilters.search.trim()) {
-      params.set("search", normalizedFilters.search.trim());
-    }
-
-    if (normalizedFilters.customerId) {
-      params.set("customerId", normalizedFilters.customerId);
-    }
-
-    if (normalizedFilters.status) {
-      params.set("status", normalizedFilters.status);
-    }
-
-    apiRequest<OrdersResponse>(`/api/v1/orders?${params.toString()}`, {
+  const query = useQuery({
+    queryKey: [
+      "orders",
       organizationId,
-    })
-      .then((data) => {
-        if (!active) return;
+      normalizedFilters.page,
+      normalizedFilters.limit,
+      normalizedFilters.search.trim(),
+      normalizedFilters.customerId,
+      normalizedFilters.status,
+      normalizedFilters.sortBy,
+      normalizedFilters.sortOrder,
+      retryCount,
+      mutationCount,
+    ],
+    queryFn: async ({ signal }): Promise<OrdersResponse> => {
+      const params = new URLSearchParams();
 
-        setState({
-          requestKey,
-          result: {
-            status: "success",
-            data,
-          },
-        });
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
+      params.set("page", String(normalizedFilters.page));
+      params.set("limit", String(normalizedFilters.limit));
+      params.set("sortBy", normalizedFilters.sortBy);
+      params.set("sortOrder", normalizedFilters.sortOrder);
 
-        setState({
-          requestKey,
-          result: {
-            status: "error",
-            error: normalizeOrdersError(cause),
-          },
-        });
+      if (normalizedFilters.search.trim()) {
+        params.set("search", normalizedFilters.search.trim());
+      }
+
+      if (normalizedFilters.customerId) {
+        params.set("customerId", normalizedFilters.customerId);
+      }
+
+      if (normalizedFilters.status) {
+        params.set("status", normalizedFilters.status);
+      }
+
+      return apiRequest<OrdersResponse>(`/api/v1/orders?${params.toString()}`, {
+        organizationId: organizationId!,
+        signal,
       });
+    },
+    enabled: Boolean(organizationId),
+    retry: (failureCount, error) => {
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        return false;
+      }
 
-    return () => {
-      active = false;
-    };
-  }, [
-    organizationId,
-    normalizedFilters.page,
-    normalizedFilters.limit,
-    normalizedFilters.search,
-    normalizedFilters.customerId,
-    normalizedFilters.status,
-    normalizedFilters.sortBy,
-    normalizedFilters.sortOrder,
-    requestKey,
-  ]);
+      return failureCount < 1;
+    },
+  });
 
   const getOrder = useCallback(
     async (orderId: string): Promise<Order> => {
@@ -319,22 +288,24 @@ export function useOrders(
     getOrder,
   };
 
-  if (!organizationId) {
+  if (!organizationId || query.isPending) {
     return {
       status: "loading",
       ...mutationState,
     } as const;
   }
 
-  if (!state || state.requestKey !== requestKey) {
+  if (query.isError) {
     return {
-      status: "loading",
+      status: "error",
+      error: normalizeOrdersError(query.error),
       ...mutationState,
     } as const;
   }
 
   return {
-    ...state.result,
+    status: "success",
+    data: query.data,
     ...mutationState,
-  };
+  } as const;
 }

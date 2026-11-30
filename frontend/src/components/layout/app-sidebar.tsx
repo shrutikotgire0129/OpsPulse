@@ -11,6 +11,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { navigation } from "@/lib/dashboard-data";
 import { useAuth } from "@/lib/auth-context";
+import { useDialogAccessibility } from "@/hooks/use-dialog-accessibility";
 
 interface AppSidebarProps {
   mobileOpen: boolean;
@@ -205,6 +206,44 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+function MobileNavigationDialog({ onClose }: { onClose: () => void }) {
+  const dialogRef = useDialogAccessibility({ onClose });
+
+  return (
+    <div className="fixed inset-0 z-50 lg:hidden">
+      <button
+        type="button"
+        aria-label="Close navigation"
+        onClick={onClose}
+        className="absolute inset-0 bg-slate-950/40"
+      />
+
+      <aside
+        ref={dialogRef}
+        id="mobile-navigation"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Mobile navigation"
+        tabIndex={-1}
+        className="absolute inset-y-0 left-0 flex w-[min(300px,85vw)] flex-col border-r border-border bg-white shadow-xl"
+      >
+        <div className="absolute right-3 top-5 z-10">
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={onClose}
+            className="flex size-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <SidebarContent onNavigate={onClose} />
+      </aside>
+    </div>
+  );
+}
+
 export function AppSidebar({ mobileOpen, onClose }: AppSidebarProps) {
   return (
     <>
@@ -212,35 +251,7 @@ export function AppSidebar({ mobileOpen, onClose }: AppSidebarProps) {
         <SidebarContent />
       </aside>
 
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <button
-            type="button"
-            aria-label="Close navigation"
-            onClick={onClose}
-            className="absolute inset-0 bg-slate-950/40"
-          />
-
-          <aside
-            id="mobile-navigation"
-            aria-label="Mobile navigation"
-            className="absolute inset-y-0 left-0 flex w-[min(300px,85vw)] flex-col border-r border-border bg-white shadow-xl"
-          >
-            <div className="absolute right-3 top-5 z-10">
-              <button
-                type="button"
-                aria-label="Close menu"
-                onClick={onClose}
-                className="flex size-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <SidebarContent onNavigate={onClose} />
-          </aside>
-        </div>
-      )}
+      {mobileOpen && <MobileNavigationDialog onClose={onClose} />}
     </>
   );
 }

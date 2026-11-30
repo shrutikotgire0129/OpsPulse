@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "@/lib/api";
 
 export type StockStatus = "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
@@ -151,11 +152,6 @@ export interface InventoryError {
   details?: unknown;
 }
 
-type InventoryState =
-  | { status: "loading" }
-  | { status: "success"; data: InventoryResponse }
-  | { status: "error"; error: InventoryError };
-
 type MutationStatus = "idle" | "loading" | "success" | "error";
 
 const DEFAULT_FILTERS: InventoryFilters = {
@@ -295,79 +291,55 @@ export function useInventory(
     ...filters,
   };
 
-  const requestKey = JSON.stringify({
-    organizationId,
-    ...normalizedFilters,
-    retryCount,
-    mutationCount,
-  });
-
-  const [state, setState] = useState<{
-    requestKey: string;
-    result: InventoryState;
-  } | null>(null);
-
-  useEffect(() => {
-    if (!organizationId) {
-      return;
-    }
-
-    let active = true;
-
-    const params = new URLSearchParams();
-
-    params.set("page", String(normalizedFilters.page));
-    params.set("limit", String(normalizedFilters.limit));
-    params.set("sortBy", normalizedFilters.sortBy);
-    params.set("sortOrder", normalizedFilters.sortOrder);
-
-    if (normalizedFilters.search.trim()) {
-      params.set("search", normalizedFilters.search.trim());
-    }
-
-    if (normalizedFilters.stockStatus) {
-      params.set("stockStatus", normalizedFilters.stockStatus);
-    }
-
-    apiRequest<InventoryResponse>(`/api/v1/inventory?${params.toString()}`, {
+  const query = useQuery({
+    queryKey: [
+      "inventory",
       organizationId,
-    })
-      .then((data) => {
-        if (!active) return;
+      normalizedFilters.page,
+      normalizedFilters.limit,
+      normalizedFilters.search.trim(),
+      normalizedFilters.stockStatus,
+      normalizedFilters.sortBy,
+      normalizedFilters.sortOrder,
+      retryCount,
+      mutationCount,
+    ],
+    queryFn: async ({ signal }): Promise<InventoryResponse> => {
+      const params = new URLSearchParams();
 
-        setState({
-          requestKey,
-          result: {
-            status: "success",
-            data,
-          },
-        });
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
+      params.set("page", String(normalizedFilters.page));
+      params.set("limit", String(normalizedFilters.limit));
+      params.set("sortBy", normalizedFilters.sortBy);
+      params.set("sortOrder", normalizedFilters.sortOrder);
 
-        setState({
-          requestKey,
-          result: {
-            status: "error",
-            error: normalizeInventoryError(cause),
-          },
-        });
-      });
+      if (normalizedFilters.search.trim()) {
+        params.set("search", normalizedFilters.search.trim());
+      }
 
-    return () => {
-      active = false;
-    };
-  }, [
-    organizationId,
-    normalizedFilters.page,
-    normalizedFilters.limit,
-    normalizedFilters.search,
-    normalizedFilters.stockStatus,
-    normalizedFilters.sortBy,
-    normalizedFilters.sortOrder,
-    requestKey,
-  ]);
+      if (normalizedFilters.stockStatus) {
+        params.set("stockStatus", normalizedFilters.stockStatus);
+      }
+
+      return apiRequest<InventoryResponse>(
+        `/api/v1/inventory?${params.toString()}`,
+        {
+          organizationId: organizationId!,
+          signal,
+        },
+      );
+    },
+    enabled: Boolean(organizationId),
+    retry: (failureCount, error) => {
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        return false;
+      }
+
+      return failureCount < 1;
+    },
+  });
 
   const mutationState = {
     retry,
@@ -379,22 +351,24 @@ export function useInventory(
     getStockMovements,
   };
 
-  if (!organizationId) {
+  if (!organizationId || query.isPending) {
     return {
       status: "loading",
       ...mutationState,
     } as const;
   }
 
-  if (!state || state.requestKey !== requestKey) {
+  if (query.isError) {
     return {
-      status: "loading",
+      status: "error",
+      error: normalizeInventoryError(query.error),
       ...mutationState,
     } as const;
   }
 
   return {
-    ...state.result,
+    status: "success",
+    data: query.data,
     ...mutationState,
-  };
+  } as const;
 }

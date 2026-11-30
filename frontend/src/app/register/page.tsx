@@ -51,7 +51,9 @@ export default function RegisterPage() {
   if (status === "loading" || status === "authenticated") {
     return (
       <main className="flex min-h-screen items-center justify-center">
-        <p className="text-sm text-slate-500">Checking your session...</p>
+        <p role="status" className="text-sm text-slate-500">
+          Checking your session...
+        </p>
       </main>
     );
   }
@@ -70,7 +72,7 @@ export default function RegisterPage() {
 
         <section className="rounded-2xl border border-border bg-white p-7 shadow-sm sm:p-9">
           {registered ? (
-            <div className="py-4 text-center">
+            <div role="status" className="py-4 text-center">
               <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-green-50 text-green-600">
                 <Activity size={23} />
               </div>
@@ -201,6 +203,7 @@ export default function RegisterPage() {
                     />
                     <button
                       type="button"
+                      aria-busy={submitting}
                       onClick={() => setShowPassword((visible) => !visible)}
                       aria-label={
                         showPassword ? "Hide password" : "Show password"
@@ -217,6 +220,7 @@ export default function RegisterPage() {
 
                 <button
                   type="submit"
+                  aria-busy={submitting}
                   disabled={submitting}
                   className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
                 >

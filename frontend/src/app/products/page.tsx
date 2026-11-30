@@ -4,8 +4,6 @@ import { useState, type FormEvent } from "react";
 import {
   Archive,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Package,
   Pencil,
   Plus,
@@ -27,6 +25,10 @@ import {
   type UpdateProductInput,
 } from "@/hooks/use-products";
 import { useCategories } from "@/hooks/use-categories";
+import { DataPagination } from "@/components/shared/data-pagination";
+import { useDataFilters } from "@/hooks/use-data-filters";
+import { DataFetchState } from "@/components/shared/data-fetch-state";
+import { useDialogAccessibility } from "@/hooks/use-dialog-accessibility";
 
 const INITIAL_FILTERS: ProductsFilters = {
   page: 1,
@@ -85,8 +87,16 @@ export default function ProductsPage() {
   const { selectedOrganization } = useAuth();
   const organizationId = selectedOrganization?.id ?? null;
 
-  const [filters, setFilters] = useState<ProductsFilters>(INITIAL_FILTERS);
-  const [searchInput, setSearchInput] = useState("");
+  const {
+    filters,
+    setFilters,
+    searchInput,
+    setSearchInput,
+    updateFilter,
+    applySearch,
+    clearFilters,
+    updateSort,
+  } = useDataFilters(INITIAL_FILTERS);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [archivingProduct, setArchivingProduct] = useState<Product | null>(
@@ -101,41 +111,15 @@ export default function ProductsPage() {
     selectedOrganization?.role === "ADMIN" ||
     selectedOrganization?.role === "MANAGER";
 
-  function updateFilter<K extends keyof ProductsFilters>(
-    key: K,
-    value: ProductsFilters[K],
-  ) {
-    setFilters((current) => ({
-      ...current,
-      [key]: value,
-      page: 1,
-    }));
-  }
-
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    setFilters((current) => ({
-      ...current,
-      search: searchInput.trim(),
-      page: 1,
-    }));
-  }
-
-  function clearFilters() {
-    setSearchInput("");
-    setFilters(INITIAL_FILTERS);
+    applySearch();
   }
 
   function handleSortChange(value: string) {
     const [sortBy, sortOrder] = value.split(":");
 
-    setFilters((current) => ({
-      ...current,
-      sortBy: sortBy as ProductSortField,
-      sortOrder: sortOrder as "asc" | "desc",
-      page: 1,
-    }));
+    updateSort(sortBy as ProductSortField, sortOrder as "asc" | "desc");
   }
 
   async function handleCreateProduct(input: CreateProductInput) {
@@ -347,38 +331,21 @@ export default function ProductsPage() {
             </label>
           </div>
 
-          {products.status === "loading" && (
-            <div className="flex min-h-64 flex-col items-center justify-center gap-3 px-5 text-center">
-              <RefreshCw className="h-6 w-6 animate-spin text-[#7955C8]" />
-              <p className="text-sm text-slate-500">Loading products...</p>
-            </div>
-          )}
-
-          {products.status === "error" && (
-            <div className="flex min-h-64 flex-col items-center justify-center gap-3 px-5 text-center">
-              <div className="rounded-full bg-red-50 p-3 text-red-600">
-                <Package className="h-6 w-6" />
-              </div>
-              <div>
-                <h3 className="font-medium text-slate-900">
-                  Unable to load products
-                </h3>
-                <p className="mt-1 max-w-md text-sm text-slate-500">
-                  {products.error.message}
-                </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  Error code: {products.error.code}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={products.retry}
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                <RefreshCw className="h-4 w-4" />
-                Try again
-              </button>
-            </div>
+          {(products.status === "loading" || products.status === "error") && (
+            <DataFetchState
+              status={products.status}
+              variant="standard"
+              loadingMessage="Loading products..."
+              errorTitle="Unable to load products"
+              errorMessage={
+                products.status === "error" ? products.error.message : ""
+              }
+              errorCode={
+                products.status === "error" ? products.error.code : undefined
+              }
+              errorIcon={<Package className="h-6 w-6" />}
+              onRetry={products.retry}
+            />
           )}
 
           {products.status === "success" &&
@@ -531,42 +498,18 @@ export default function ProductsPage() {
                   of {products.data.pagination.total} products
                 </p>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={!products.data.pagination.hasPreviousPage}
-                    onClick={() =>
-                      setFilters((current) => ({
-                        ...current,
-                        page: current.page - 1,
-                      }))
-                    }
-                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-border px-3 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                    Previous
-                  </button>
-
-                  <span className="px-2 text-sm tabular-nums text-slate-600">
-                    Page {products.data.pagination.page} of{" "}
-                    {products.data.pagination.totalPages}
-                  </span>
-
-                  <button
-                    type="button"
-                    disabled={!products.data.pagination.hasNextPage}
-                    onClick={() =>
-                      setFilters((current) => ({
-                        ...current,
-                        page: current.page + 1,
-                      }))
-                    }
-                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-border px-3 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Next
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </div>
+                <DataPagination
+                  page={products.data.pagination.page}
+                  totalPages={products.data.pagination.totalPages}
+                  hasPreviousPage={products.data.pagination.hasPreviousPage}
+                  hasNextPage={products.data.pagination.hasNextPage}
+                  onPageChange={(page) =>
+                    setFilters((current) => ({
+                      ...current,
+                      page,
+                    }))
+                  }
+                />
               </div>
             </>
           )}
@@ -666,6 +609,10 @@ function CreateProductDialog({
   const [formError, setFormError] = useState<string | null>(null);
 
   const isSubmitting = createStatus === "loading";
+  const dialogRef = useDialogAccessibility({
+    onClose,
+    canClose: !isSubmitting,
+  });
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -724,6 +671,8 @@ function CreateProductDialog({
       }}
     >
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-product-title"
@@ -970,6 +919,10 @@ function EditProductDialog({
   const [formError, setFormError] = useState<string | null>(null);
 
   const isSubmitting = updateStatus === "loading";
+  const dialogRef = useDialogAccessibility({
+    onClose,
+    canClose: !isSubmitting,
+  });
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1034,6 +987,8 @@ function EditProductDialog({
       <section
         role="dialog"
         aria-modal="true"
+        ref={dialogRef}
+        tabIndex={-1}
         aria-labelledby="edit-product-title"
         className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl"
       >
@@ -1267,6 +1222,10 @@ function ConfirmArchiveDialog({
   onConfirm,
 }: ConfirmArchiveDialogProps) {
   const isSubmitting = archiveStatus === "loading";
+  const dialogRef = useDialogAccessibility({
+    onClose,
+    canClose: !isSubmitting,
+  });
 
   return (
     <div
@@ -1280,6 +1239,8 @@ function ConfirmArchiveDialog({
       <section
         role="dialog"
         aria-modal="true"
+        ref={dialogRef}
+        tabIndex={-1}
         aria-labelledby="archive-product-title"
         className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl sm:p-6"
       >

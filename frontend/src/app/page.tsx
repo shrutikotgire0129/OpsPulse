@@ -1,5 +1,5 @@
 ﻿"use client";
-
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import {
   Activity,
@@ -18,7 +18,20 @@ import {
 } from "@/hooks/use-dashboard-analytics";
 import { useAuth } from "@/lib/auth-context";
 import { SalesChannels } from "@/components/dashboard/sales-channels";
-import { RevenueChart } from "@/components/dashboard/revenue-chart";
+const RevenueChart = dynamic(
+  () =>
+    import("@/components/dashboard/revenue-chart").then(
+      (module) => module.RevenueChart,
+    ),
+  {
+    loading: () => (
+      <div
+        className="h-[340px] animate-pulse rounded-xl border border-border bg-white"
+        aria-label="Loading revenue chart"
+      />
+    ),
+  },
+);
 
 const ranges: { label: string; value: DashboardRange }[] = [
   { label: "Last 7 days", value: "7d" },
@@ -214,15 +227,12 @@ export default function Home() {
                 {isRangeOpen && (
                   <div
                     role="listbox"
-                    aria-label="Reporting period"
                     className="absolute right-0 top-full z-30 mt-2 w-full overflow-hidden rounded-lg border border-border bg-white p-1 shadow-lg"
                   >
                     {ranges.map((item) => (
                       <button
                         key={item.value}
                         type="button"
-                        role="option"
-                        aria-selected={!isCustomRange && range === item.value}
                         onClick={() => selectPresetRange(item.value)}
                         className={`w-full rounded-md px-3 py-2 text-left text-xs transition-colors hover:bg-[#F1ECFA] hover:text-[#7955C8] ${
                           !isCustomRange && range === item.value
@@ -238,8 +248,6 @@ export default function Home() {
 
                     <button
                       type="button"
-                      role="option"
-                      aria-selected={isCustomRange}
                       onClick={() => {
                         setIsCustomRange(true);
                         setIsRangeOpen(false);

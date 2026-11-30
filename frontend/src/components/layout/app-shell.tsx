@@ -57,8 +57,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             Unable to connect
           </h1>
           <p className="mt-2 text-sm text-slate-500">
-            We couldn&apos;t verify your session. Check that the OpsPulse server is
-            running and try again.
+            We couldn&apos;t verify your session. Check that the OpsPulse server
+            is running and try again.
           </p>
           <button
             type="button"
@@ -79,9 +79,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <h1 className="text-lg font-semibold text-slate-900">
             No organization available
           </h1>
-          <p className="mt-2 text-sm text-slate-500">
-            Your account doesn&apos;t currently have an active organization. Contact
-            your organization administrator for access.
+          <p role="alert" className="mt-2 text-sm text-slate-500">
+            Your account doesn&apos;t currently have an active organization.
+            Contact your organization administrator for access.
           </p>
         </section>
       </main>

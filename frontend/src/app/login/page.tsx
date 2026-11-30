@@ -42,7 +42,9 @@ export default function LoginPage() {
   if (status === "loading" || status === "authenticated") {
     return (
       <main className="flex min-h-screen items-center justify-center">
-        <p className="text-sm text-slate-500">Checking your session...</p>
+        <p role="status" className="text-sm text-slate-500">
+          Checking your session...
+        </p>
       </main>
     );
   }
@@ -122,6 +124,7 @@ export default function LoginPage() {
                 />
                 <button
                   type="button"
+                  aria-busy={submitting}
                   onClick={() => setShowPassword((visible) => !visible)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
                   className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-700"
@@ -133,6 +136,7 @@ export default function LoginPage() {
 
             <button
               type="submit"
+              aria-busy={submitting}
               disabled={submitting}
               className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
             >

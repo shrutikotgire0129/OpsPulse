@@ -24,6 +24,8 @@ import {
 } from "@/hooks/use-inventory";
 import { InventoryDetailDialog } from "@/components/inventory/inventory-detail-dialog";
 import { StockAdjustmentDialog } from "@/components/inventory/stock-adjustment-dialog";
+import { useDataFilters } from "@/hooks/use-data-filters";
+import { DataFetchState } from "@/components/shared/data-fetch-state";
 
 const INITIAL_FILTERS: InventoryFilters = {
   page: 1,
@@ -79,9 +81,15 @@ export default function InventoryPage() {
   const { selectedOrganization } = useAuth();
   const organizationId = selectedOrganization?.id ?? null;
 
-  const [filters, setFilters] = useState<InventoryFilters>(INITIAL_FILTERS);
-
-  const [searchInput, setSearchInput] = useState("");
+  const {
+    filters,
+    searchInput,
+    setSearchInput,
+    updateFilter,
+    applySearch,
+    clearFilters,
+    updateSort,
+  } = useDataFilters(INITIAL_FILTERS);
   const [selectedProductId, setSelectedProductId] = useState<string | null>(
     null,
   );
@@ -95,41 +103,15 @@ export default function InventoryPage() {
     selectedOrganization?.role === "ADMIN" ||
     selectedOrganization?.role === "MANAGER";
 
-  function updateFilter<K extends keyof InventoryFilters>(
-    key: K,
-    value: InventoryFilters[K],
-  ) {
-    setFilters((current) => ({
-      ...current,
-      [key]: value,
-      page: 1,
-    }));
-  }
-
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    setFilters((current) => ({
-      ...current,
-      search: searchInput.trim(),
-      page: 1,
-    }));
-  }
-
-  function clearFilters() {
-    setSearchInput("");
-    setFilters(INITIAL_FILTERS);
+    applySearch();
   }
 
   function handleSortChange(value: string) {
     const [sortBy, sortOrder] = value.split(":");
 
-    setFilters((current) => ({
-      ...current,
-      sortBy: sortBy as InventorySortField,
-      sortOrder: sortOrder as "asc" | "desc",
-      page: 1,
-    }));
+    updateSort(sortBy as InventorySortField, sortOrder as "asc" | "desc");
   }
 
   const sortValue = `${filters.sortBy}:${filters.sortOrder}`;
@@ -290,38 +272,19 @@ export default function InventoryPage() {
             </div>
           </div>
 
-          {/* Loading */}
-          {inventory.status === "loading" && (
-            <div className="flex min-h-[320px] flex-col items-center justify-center gap-3">
-              <RefreshCw className="h-6 w-6 animate-spin text-[#7955C8]" />
-              <p className="text-sm text-slate-500">Loading inventory...</p>
-            </div>
-          )}
-
-          {/* Error */}
-          {inventory.status === "error" && (
-            <div className="flex min-h-[320px] flex-col items-center justify-center px-5 text-center">
-              <div className="flex size-12 items-center justify-center rounded-full bg-red-50 text-red-600">
-                <Boxes className="h-5 w-5" />
-              </div>
-
-              <h2 className="mt-4 text-base font-semibold text-slate-900">
-                Unable to load inventory
-              </h2>
-
-              <p className="mt-1 max-w-md text-sm text-slate-500">
-                {inventory.error.message}
-              </p>
-
-              <button
-                type="button"
-                onClick={inventory.retry}
-                className="mt-5 inline-flex h-10 items-center gap-2 rounded-lg bg-[#7955C8] px-4 text-sm font-medium text-white transition hover:bg-[#6247AA]"
-              >
-                <RefreshCw className="h-4 w-4" />
-                Try again
-              </button>
-            </div>
+          {/* Loading and error */}
+          {(inventory.status === "loading" || inventory.status === "error") && (
+            <DataFetchState
+              status={inventory.status}
+              variant="inventory"
+              loadingMessage="Loading inventory..."
+              errorTitle="Unable to load inventory"
+              errorMessage={
+                inventory.status === "error" ? inventory.error.message : ""
+              }
+              errorIcon={<Boxes className="h-5 w-5" />}
+              onRetry={inventory.retry}
+            />
           )}
 
           {/* Success */}
