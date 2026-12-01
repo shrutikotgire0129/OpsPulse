@@ -69,6 +69,7 @@ test("Authentication registration HTTP API", async (t) => {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
+              Origin: new URL(env.FRONTEND_URL).origin,
             },
             body: JSON.stringify({
               name: "A",
@@ -93,6 +94,7 @@ test("Authentication registration HTTP API", async (t) => {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Origin: new URL(env.FRONTEND_URL).origin,
           },
           body: JSON.stringify({
             name: "API Integration User",
@@ -148,6 +150,7 @@ test("Authentication registration HTTP API", async (t) => {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
+              Origin: new URL(env.FRONTEND_URL).origin,
             },
             body: JSON.stringify({
               email: `  ${email.toUpperCase()}  `,
@@ -217,6 +220,7 @@ test("Authentication registration HTTP API", async (t) => {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
+              Origin: new URL(env.FRONTEND_URL).origin,
             },
             body: JSON.stringify({
               email,
@@ -238,6 +242,7 @@ test("Authentication registration HTTP API", async (t) => {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Origin: new URL(env.FRONTEND_URL).origin,
           },
           body: JSON.stringify({
             email: `unknown-${uniqueId}@example.com`,
@@ -258,6 +263,7 @@ test("Authentication registration HTTP API", async (t) => {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Origin: new URL(env.FRONTEND_URL).origin,
           },
           body: JSON.stringify({
             email: "invalid-email",
@@ -277,6 +283,7 @@ test("Authentication registration HTTP API", async (t) => {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Origin: new URL(env.FRONTEND_URL).origin,
           },
           body: JSON.stringify({
             name: "Duplicate API User",

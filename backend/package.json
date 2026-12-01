@@ -8,7 +8,7 @@
                     "build":  "corepack pnpm db:generate \u0026\u0026 tsc -p tsconfig.json",
                     "start":  "node dist/server.js",
                     "typecheck":  "corepack pnpm db:generate \u0026\u0026 tsc --noEmit -p tsconfig.json",
-                    "test": "tsx --test tests/api.test.ts tests/categories.test.ts tests/products.test.ts tests/customers.test.ts tests/orders.test.ts tests/orders.api.test.ts tests/payments.test.ts tests/payments.api.test.ts tests/auth.password.test.ts tests/auth.schema.test.ts tests/analytics.schema.test.ts tests/analytics.dates.test.ts tests/inventory.test.ts",
+                    "test": "tsx --test tests/api.test.ts tests/categories.test.ts tests/products.test.ts tests/customers.test.ts tests/orders.test.ts tests/orders.api.test.ts tests/payments.test.ts tests/payments.api.test.ts tests/auth.password.test.ts tests/auth.schema.test.ts tests/analytics.schema.test.ts tests/analytics.dates.test.ts tests/inventory.test.ts tests/health.test.ts",
                     "db:generate":  "prisma generate",
                     "db:migrate":  "prisma migrate dev",
                     "db:deploy":  "prisma migrate deploy",

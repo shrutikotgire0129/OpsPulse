@@ -195,6 +195,7 @@ test("Production API authentication and authorization integration", async (t) =>
 
     const organizationHeader = {
       "X-Organization-Id": organization.id,
+      Origin: new URL(env.FRONTEND_URL).origin,
     };
 
     const cookie = (token: string) => `${SESSION_COOKIE_NAME}=${token}`;

@@ -121,6 +121,9 @@ test("Production authentication logout integration", async (t) => {
         async () => {
           const response = await fetch(`${baseUrl}/api/v1/auth/logout`, {
             method: "POST",
+            headers: {
+              Origin: new URL(env.FRONTEND_URL).origin,
+            },
           });
 
           const payload = await response.json();
@@ -138,6 +141,7 @@ test("Production authentication logout integration", async (t) => {
             method: "POST",
             headers: {
               Cookie: cookie(tokens.first),
+              Origin: new URL(env.FRONTEND_URL).origin,
             },
           });
 
@@ -206,6 +210,7 @@ test("Production authentication logout integration", async (t) => {
             method: "POST",
             headers: {
               Cookie: cookie(tokens.second),
+              Origin: new URL(env.FRONTEND_URL).origin,
             },
           });
 

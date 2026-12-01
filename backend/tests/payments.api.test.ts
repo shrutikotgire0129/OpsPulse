@@ -10,6 +10,7 @@ import {
   notFoundHandler,
 } from "../src/middleware/error-handler.js";
 import { paymentRouter } from "../src/modules/payments/payment.routes.js";
+import { env } from "../src/config/env.js";
 
 async function withServer(
   application: Express,
@@ -101,6 +102,7 @@ test("POST /payments rejects requests without organization context", async () =>
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Origin: new URL(env.FRONTEND_URL).origin,
       },
       body: JSON.stringify({
         orderId: "order_123",
@@ -127,6 +129,7 @@ test("POST /payments/:paymentId/refunds rejects requests without organization co
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Origin: new URL(env.FRONTEND_URL).origin,
       },
       body: JSON.stringify({
         amount: "25.00",
@@ -213,6 +216,7 @@ test("POST /payments rejects client-supplied organization IDs", async () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Origin: new URL(env.FRONTEND_URL).origin,
       },
       body: JSON.stringify({
         organizationId: "client-controlled-org",
@@ -240,6 +244,7 @@ test("POST /payments rejects client-supplied payment status", async () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Origin: new URL(env.FRONTEND_URL).origin,
       },
       body: JSON.stringify({
         orderId: "order_123",
@@ -267,6 +272,7 @@ test("POST /payments/:paymentId/refunds rejects client-supplied provider and sta
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Origin: new URL(env.FRONTEND_URL).origin,
       },
       body: JSON.stringify({
         amount: "25.00",
@@ -303,6 +309,7 @@ test("Production app rejects unauthenticated Refund API requests", async () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Origin: new URL(env.FRONTEND_URL).origin,
         },
         body: JSON.stringify({
           amount: "25.00",

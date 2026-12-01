@@ -3,23 +3,25 @@ import express, { type Express } from "express";
 import helmet from "helmet";
 
 import { env } from "./config/env.js";
+
 import { authenticateSession } from "./middleware/authenticate.js";
-import { resolveOrganizationContext } from "./middleware/organization-context.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
+import { resolveOrganizationContext } from "./middleware/organization-context.js";
 import {
   requestIdMiddleware,
   requestLogger,
 } from "./middleware/request-context.js";
+import { validateRequestOrigin } from "./middleware/validate-origin.js";
 
 import { analyticsRouter } from "./modules/analytics/analytics.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { categoryRouter } from "./modules/categories/category.routes.js";
 import { customerRouter } from "./modules/customers/customer.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
+import { inventoryRouter } from "./modules/inventory/inventory.routes.js";
 import { orderRouter } from "./modules/orders/order.routes.js";
 import { paymentRouter } from "./modules/payments/payment.routes.js";
 import { productRouter } from "./modules/products/product.routes.js";
-import { inventoryRouter } from "./modules/inventory/inventory.routes.js";
 
 const app: Express = express();
 
@@ -44,24 +46,24 @@ app.use(express.json({ limit: "1mb" }));
 
 // Public API routes
 app.use("/api/v1/health", healthRouter);
-app.use("/api/v1/auth", authRouter);
+
+app.use("/api/v1/auth", validateRequestOrigin, authRouter);
 
 // Protected business API routes
-// Middleware order: session authentication -> organization membership -> router permissions
-const businessApiMiddleware = [authenticateSession, resolveOrganizationContext];
+// Middleware order: Origin validation -> session authentication
+// -> organization membership -> router-level permissions.
+const businessApiMiddleware = [
+  validateRequestOrigin,
+  authenticateSession,
+  resolveOrganizationContext,
+];
 
 app.use("/api/v1/categories", ...businessApiMiddleware, categoryRouter);
-
 app.use("/api/v1/products", ...businessApiMiddleware, productRouter);
-
 app.use("/api/v1/customers", ...businessApiMiddleware, customerRouter);
-
 app.use("/api/v1/orders", ...businessApiMiddleware, orderRouter);
-
 app.use("/api/v1/payments", ...businessApiMiddleware, paymentRouter);
-
 app.use("/api/v1/analytics", ...businessApiMiddleware, analyticsRouter);
-
 app.use("/api/v1/inventory", ...businessApiMiddleware, inventoryRouter);
 
 // 404 and centralized error handling must remain last
