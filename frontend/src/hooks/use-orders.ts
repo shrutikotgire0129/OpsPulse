@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "@/lib/api";
 
 export type OrderStatus =
@@ -165,6 +165,8 @@ export function useOrders(
   organizationId: string | null,
   filters: OrdersFilters,
 ) {
+  const queryClient = useQueryClient();
+
   const [retryCount, setRetryCount] = useState(0);
   const [mutationCount, setMutationCount] = useState(0);
 
@@ -198,6 +200,10 @@ export function useOrders(
         setCreateStatus("success");
         refresh();
 
+        await queryClient.invalidateQueries({
+          queryKey: ["dashboard-analytics", organizationId],
+        });
+
         return order;
       } catch (cause: unknown) {
         setCreateStatus("error");
@@ -205,7 +211,7 @@ export function useOrders(
         throw cause;
       }
     },
-    [organizationId, refresh],
+    [organizationId, queryClient, refresh],
   );
 
   const normalizedFilters = {

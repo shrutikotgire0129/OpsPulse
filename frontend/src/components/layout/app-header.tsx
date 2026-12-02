@@ -5,6 +5,7 @@ import { useAuth } from "@/lib/auth-context";
 
 interface AppHeaderProps {
   onMenuClick: () => void;
+  onSearchClick: () => void;
 }
 
 function getInitials(name: string): string {
@@ -16,7 +17,7 @@ function getInitials(name: string): string {
     .join("");
 }
 
-export function AppHeader({ onMenuClick }: AppHeaderProps) {
+export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
   const { user, selectedOrganization } = useAuth();
 
   const initials = user ? getInitials(user.name) : "U";
@@ -47,13 +48,17 @@ export function AppHeader({ onMenuClick }: AppHeaderProps) {
       </div>
 
       <div className="flex items-center gap-3">
-        <div className="hidden h-9 w-[230px] items-center gap-2 rounded-lg border border-border bg-slate-50 px-3 md:flex">
-          <Search size={15} className="text-slate-400" />
-          <span className="text-xs text-slate-400">Search anything...</span>
-          <span className="ml-auto rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-400">
-            Ctrl K
+        <button
+          type="button"
+          onClick={onSearchClick}
+          aria-label="Open global search"
+          className="hidden h-9 w-[230px] items-center gap-2 rounded-lg border border-border bg-slate-50 px-3 text-left transition hover:border-[#C9B9E8] hover:bg-[#F7F4FC] md:flex"
+        >
+          <Search size={15} className="shrink-0 text-slate-400" />
+          <span className="truncate text-xs text-slate-400">
+            Search anything...
           </span>
-        </div>
+        </button>
 
         <div
           aria-hidden="true"

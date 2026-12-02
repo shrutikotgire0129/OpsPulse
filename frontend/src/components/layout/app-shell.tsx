@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { AppHeader } from "@/components/layout/app-header";
 import { AppSidebar } from "@/components/layout/app-sidebar";
+import { GlobalSearch } from "@/components/layout/global-search";
 import { useAuth } from "@/lib/auth-context";
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -12,6 +13,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { status, selectedOrganization, refreshSession } = useAuth();
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
     if (status === "unauthenticated") {
@@ -96,9 +98,18 @@ export function AppShell({ children }: { children: ReactNode }) {
       />
 
       <div className="min-h-screen lg:pl-[248px]">
-        <AppHeader onMenuClick={() => setMobileOpen(true)} />
+        <AppHeader
+          onMenuClick={() => setMobileOpen(true)}
+          onSearchClick={() => setSearchOpen(true)}
+        />
         {children}
       </div>
+
+      <GlobalSearch
+        open={searchOpen}
+        organizationId={selectedOrganization.id}
+        onClose={() => setSearchOpen(false)}
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Archive,
   ChevronDown,
@@ -85,6 +85,17 @@ export default function CustomersPage() {
     clearFilters,
     updateSort,
   } = useDataFilters(INITIAL_FILTERS);
+
+  useEffect(() => {
+    const initialSearch = new URLSearchParams(window.location.search)
+      .get("search")
+      ?.trim();
+
+    if (!initialSearch) return;
+
+    setSearchInput(initialSearch);
+    updateFilter("search", initialSearch);
+  }, [setSearchInput, updateFilter]);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [pendingAction, setPendingAction] = useState<CustomerAction | null>(

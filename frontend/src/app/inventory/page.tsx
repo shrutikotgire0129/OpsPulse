@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Boxes,
   ChevronDown,
@@ -90,6 +90,17 @@ export default function InventoryPage() {
     clearFilters,
     updateSort,
   } = useDataFilters(INITIAL_FILTERS);
+
+  useEffect(() => {
+    const initialSearch = new URLSearchParams(window.location.search)
+      .get("search")
+      ?.trim();
+
+    if (!initialSearch) return;
+
+    setSearchInput(initialSearch);
+    updateFilter("search", initialSearch);
+  }, [setSearchInput, updateFilter]);
   const [selectedProductId, setSelectedProductId] = useState<string | null>(
     null,
   );

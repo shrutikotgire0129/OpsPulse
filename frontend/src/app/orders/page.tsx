@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   ArrowDown,
@@ -364,6 +364,21 @@ export default function OrdersPage() {
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [limit, setLimit] = useState(10);
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    const initialSearch = new URLSearchParams(window.location.search)
+      .get("search")
+      ?.trim();
+
+    if (!initialSearch) return;
+
+    const timeout = window.setTimeout(() => {
+      setSearch(initialSearch);
+      setPage(1);
+    }, 0);
+
+    return () => window.clearTimeout(timeout);
+  }, []);
 
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
