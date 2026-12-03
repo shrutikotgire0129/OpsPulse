@@ -9,6 +9,7 @@ import {
   registerUser,
 } from "./auth.service.js";
 import { SESSION_COOKIE_NAME } from "./session.js";
+import { disconnectSessionSockets } from "../../sockets/index.js";
 
 import type { LoginInput, RegisterInput } from "./auth.schema.js";
 
@@ -76,6 +77,8 @@ export const logoutController: RequestHandler = async (_req, res) => {
   }
 
   await logoutUser(authenticatedUser.id, authenticatedUser.sessionId);
+
+  disconnectSessionSockets(authenticatedUser.sessionId);
 
   res.clearCookie(SESSION_COOKIE_NAME, {
     httpOnly: true,

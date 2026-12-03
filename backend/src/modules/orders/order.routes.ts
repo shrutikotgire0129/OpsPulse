@@ -11,12 +11,14 @@ import {
   createOrderSchema,
   listOrdersQuerySchema,
   orderIdParamsSchema,
+  updateOrderStatusSchema,
 } from "./order.schema.js";
 
 import {
   createOrderController,
   getOrderController,
   listOrdersController,
+  updateOrderStatusController,
 } from "./order.controller.js";
 
 const orderRouter: ExpressRouter = Router();
@@ -40,6 +42,14 @@ orderRouter.post(
   authorize("orders:write"),
   validateBody(createOrderSchema),
   createOrderController,
+);
+
+orderRouter.patch(
+  "/:orderId/status",
+  authorize("orders:write"),
+  validateParams(orderIdParamsSchema),
+  validateBody(updateOrderStatusSchema),
+  updateOrderStatusController,
 );
 
 export { orderRouter };

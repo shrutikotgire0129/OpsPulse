@@ -187,3 +187,87 @@ test("Production app rejects unauthenticated Orders API requests", async () => {
     assert.equal(payload.error.code, "UNAUTHENTICATED");
   });
 });
+
+test("PATCH /orders/:orderId/status rejects requests without organization context", async () => {
+  const testApp = createOrderTestApp();
+
+  await withServer(testApp, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/orders/order_123/status`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ status: "PROCESSING" }),
+    });
+
+    const payload = await response.json();
+
+    assert.equal(response.status, 401);
+    assert.equal(payload.success, false);
+    assert.equal(payload.error.code, "ORGANIZATION_CONTEXT_REQUIRED");
+  });
+});
+
+test("PATCH /orders/:orderId/status rejects invalid statuses", async () => {
+  const testApp = createOrderTestApp();
+
+  await withServer(testApp, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/orders/order_123/status`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ status: "INVALID_STATUS" }),
+    });
+
+    const payload = await response.json();
+
+    assert.equal(response.status, 400);
+    assert.equal(payload.success, false);
+    assert.equal(payload.error.code, "VALIDATION_ERROR");
+  });
+});
+
+test("PATCH /orders/:orderId/status rejects unexpected body properties", async () => {
+  const testApp = createOrderTestApp();
+
+  await withServer(testApp, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/orders/order_123/status`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        status: "PROCESSING",
+        organizationId: "client-controlled-org",
+      }),
+    });
+
+    const payload = await response.json();
+
+    assert.equal(response.status, 400);
+    assert.equal(payload.success, false);
+    assert.equal(payload.error.code, "VALIDATION_ERROR");
+  });
+});
+
+test("PATCH /orders/:orderId/status rejects invalid order IDs", async () => {
+  const testApp = createOrderTestApp();
+  const invalidOrderId = "a".repeat(31);
+
+  await withServer(testApp, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/orders/${invalidOrderId}/status`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ status: "PROCESSING" }),
+    });
+
+    const payload = await response.json();
+
+    assert.equal(response.status, 400);
+    assert.equal(payload.success, false);
+    assert.equal(payload.error.code, "VALIDATION_ERROR");
+  });
+});

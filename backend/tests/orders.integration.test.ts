@@ -1,4 +1,3 @@
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -10,15 +9,16 @@ import { prisma } from "../src/lib/prisma.js";
 import type { OrderContext } from "../src/modules/orders/order.types.js";
 
 import {
-  createOrder,
-  getOrder,
-  listOrders,
-} from "../src/modules/orders/order.service.js";
-
-import {
   createOrderSchema,
   listOrdersQuerySchema,
 } from "../src/modules/orders/order.schema.js";
+
+import {
+  createOrder,
+  getOrder,
+  listOrders,
+  updateOrderStatus,
+} from "../src/modules/orders/order.service.js";
 
 function createValidatedOrder(context: OrderContext, input: unknown) {
   return createOrder(context, createOrderSchema.parse(input));
@@ -231,14 +231,8 @@ test("Order service PostgreSQL integration", async (t) => {
         assert.equal(order.items.length, 2);
 
         assert.equal(order.items[0]?.lineNumber, 1);
-        assert.equal(
-          order.items[0]?.productName,
-          "Integration Product One",
-        );
-        assert.equal(
-          order.items[0]?.sku,
-          `ORDER-SKU-ONE-${uniqueId}`,
-        );
+        assert.equal(order.items[0]?.productName, "Integration Product One");
+        assert.equal(order.items[0]?.sku, `ORDER-SKU-ONE-${uniqueId}`);
         assert.equal(order.items[0]?.unitPrice.toString(), "100");
         assert.equal(order.items[0]?.quantity.toString(), "2");
         assert.equal(order.items[0]?.discountAmount.toString(), "10");
@@ -246,10 +240,7 @@ test("Order service PostgreSQL integration", async (t) => {
         assert.equal(order.items[0]?.lineTotal.toString(), "208");
 
         assert.equal(order.items[1]?.lineNumber, 2);
-        assert.equal(
-          order.items[1]?.productName,
-          "Integration Product Two",
-        );
+        assert.equal(order.items[1]?.productName, "Integration Product Two");
         assert.equal(order.items[1]?.unitPrice.toString(), "50");
         assert.equal(order.items[1]?.lineTotal.toString(), "149");
 
@@ -512,9 +503,8 @@ test("Order service PostgreSQL integration", async (t) => {
         assert.equal(thirdPage.pagination.hasPreviousPage, true);
         assert.equal(thirdPage.pagination.hasNextPage, false);
 
-        const otherOrganizationOrders = await listValidatedOrders(
-          secondContext,
-        );
+        const otherOrganizationOrders =
+          await listValidatedOrders(secondContext);
 
         assert.equal(otherOrganizationOrders.pagination.total, 0);
         assert.equal(otherOrganizationOrders.items.length, 0);
@@ -543,37 +533,40 @@ test("Order service PostgreSQL integration", async (t) => {
       );
     });
 
-    await t.test("searches orders by order number and customer name", async () => {
-      const order = await createValidatedOrder(firstContext, {
-        customerId: primaryCustomerId,
-        items: [
-          {
-            productId: primaryProductId,
-            quantity: "1.0000",
-          },
-        ],
-      });
+    await t.test(
+      "searches orders by order number and customer name",
+      async () => {
+        const order = await createValidatedOrder(firstContext, {
+          customerId: primaryCustomerId,
+          items: [
+            {
+              productId: primaryProductId,
+              quantity: "1.0000",
+            },
+          ],
+        });
 
-      createdOrderIds.push(order.id);
+        createdOrderIds.push(order.id);
 
-      const orderNumberResult = await listValidatedOrders(firstContext, {
-        search: order.orderNumber,
-      });
+        const orderNumberResult = await listValidatedOrders(firstContext, {
+          search: order.orderNumber,
+        });
 
-      assert.equal(orderNumberResult.pagination.total, 1);
-      assert.equal(orderNumberResult.items[0]?.id, order.id);
+        assert.equal(orderNumberResult.pagination.total, 1);
+        assert.equal(orderNumberResult.items[0]?.id, order.id);
 
-      const customerNameResult = await listValidatedOrders(firstContext, {
-        search: "Integration Customer",
-      });
+        const customerNameResult = await listValidatedOrders(firstContext, {
+          search: "Integration Customer",
+        });
 
-      assert.equal(customerNameResult.pagination.total, 3);
-      assert.ok(
-        customerNameResult.items.every(
-          (item) => item.customerId === primaryCustomerId,
-        ),
-      );
-    });
+        assert.equal(customerNameResult.pagination.total, 3);
+        assert.ok(
+          customerNameResult.items.every(
+            (item) => item.customerId === primaryCustomerId,
+          ),
+        );
+      },
+    );
 
     await t.test("returns not found for a nonexistent order", async () => {
       await assert.rejects(
@@ -584,6 +577,59 @@ test("Order service PostgreSQL integration", async (t) => {
           error.statusCode === 404,
       );
     });
+    await t.test(
+      "updates order status and enforces organization isolation",
+      async () => {
+        const order = await createValidatedOrder(firstContext, {
+          items: [
+            {
+              productId: primaryProductId,
+              quantity: "1.0000",
+            },
+          ],
+        });
+
+        createdOrderIds.push(order.id);
+
+        const updated = await updateOrderStatus(firstContext, order.id, {
+          status: "PROCESSING",
+        });
+
+        assert.equal(updated.id, order.id);
+        assert.equal(updated.organizationId, firstOrganizationId);
+        assert.equal(updated.status, "PROCESSING");
+        assert.ok(updated.updatedAt >= order.updatedAt);
+
+        const persisted = await prisma.order.findFirst({
+          where: {
+            id: order.id,
+            organizationId: firstOrganizationId,
+          },
+        });
+
+        assert.equal(persisted?.status, "PROCESSING");
+
+        await assert.rejects(
+          () =>
+            updateOrderStatus(secondContext, order.id, {
+              status: "DELIVERED",
+            }),
+          (error: unknown) =>
+            error instanceof ApiError &&
+            error.code === "ORDER_NOT_FOUND" &&
+            error.statusCode === 404,
+        );
+
+        const unchanged = await prisma.order.findFirst({
+          where: {
+            id: order.id,
+            organizationId: firstOrganizationId,
+          },
+        });
+
+        assert.equal(unchanged?.status, "PROCESSING");
+      },
+    );
   } finally {
     // Cleanup is restricted to organizations created by this test run.
     if (organizationIds.length > 0) {

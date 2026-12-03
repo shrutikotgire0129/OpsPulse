@@ -9,6 +9,7 @@ import type {
   CreateOrderInput,
   ListOrdersQuery,
   OrderContext,
+  UpdateOrderStatusInput,
 } from "./order.types.js";
 
 const MAX_DECIMAL_AMOUNT = new Prisma.Decimal("1000000000000000");
@@ -427,6 +428,51 @@ export async function createOrder(
         },
         include: orderDetailsInclude,
       });
+    });
+  } catch (error) {
+    handleOrderDatabaseError(error);
+  }
+}
+
+/**
+ * Update an order status without allowing cross-organization access.
+ *
+ * The organization constraint is included in the database update itself.
+ */
+export async function updateOrderStatus(
+  context: OrderContext,
+  orderId: string,
+  input: UpdateOrderStatusInput,
+) {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const result = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          organizationId: context.organizationId,
+        },
+        data: {
+          status: input.status,
+        },
+      });
+
+      if (result.count === 0) {
+        throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
+      }
+
+      const updatedOrder = await tx.order.findFirst({
+        where: {
+          id: orderId,
+          organizationId: context.organizationId,
+        },
+        include: orderDetailsInclude,
+      });
+
+      if (!updatedOrder) {
+        throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
+      }
+
+      return updatedOrder;
     });
   } catch (error) {
     handleOrderDatabaseError(error);

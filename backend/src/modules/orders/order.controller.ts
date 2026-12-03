@@ -2,17 +2,20 @@
 
 import { ApiError } from "../../lib/http/api-error.js";
 import { sendSuccess } from "../../lib/http/api-response.js";
+import { publishOrganizationEvent } from "../../sockets/index.js";
 
 import {
   createOrder,
   getOrder,
   listOrders,
+  updateOrderStatus,
 } from "./order.service.js";
 
 import type {
   CreateOrderInput,
   ListOrdersQuery,
   OrderContext,
+  UpdateOrderStatusInput,
 } from "./order.types.js";
 
 type ValidatedRequest = {
@@ -20,9 +23,7 @@ type ValidatedRequest = {
   params?: unknown;
 };
 
-function getOrderContext(
-  res: Parameters<RequestHandler>[1],
-): OrderContext {
+function getOrderContext(res: Parameters<RequestHandler>[1]): OrderContext {
   const organizationId: unknown = res.locals.organizationId;
 
   if (
@@ -87,5 +88,32 @@ export const createOrderController: RequestHandler = async (req, res) => {
 
   const result = await createOrder(context, input);
 
+  publishOrganizationEvent(context.organizationId, "order:created", {
+    orderId: result.id,
+    orderNumber: result.orderNumber,
+    createdAt: result.createdAt.toISOString(),
+  });
+
   return sendSuccess(res, result, 201);
+};
+
+export const updateOrderStatusController: RequestHandler = async (req, res) => {
+  const context = getOrderContext(res);
+
+  const { orderId } = getValidatedValue<{
+    orderId: string;
+  }>(res, "params");
+
+  const input = req.body as UpdateOrderStatusInput;
+
+  const result = await updateOrderStatus(context, orderId, input);
+
+  publishOrganizationEvent(context.organizationId, "order:updated", {
+    orderId: result.id,
+    orderNumber: result.orderNumber,
+    status: result.status,
+    updatedAt: result.updatedAt.toISOString(),
+  });
+
+  return sendSuccess(res, result);
 };

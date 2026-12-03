@@ -91,6 +91,21 @@ export const createOrderSchema = z
   })
   .strict();
 
+export const updateOrderStatusSchema = z
+  .object({
+    status: z.enum([
+      "DRAFT",
+      "PENDING",
+      "CONFIRMED",
+      "PROCESSING",
+      "SHIPPED",
+      "DELIVERED",
+      "CANCELLED",
+      "REFUNDED",
+    ]),
+  })
+  .strict();
+
 export const orderIdParamsSchema = z
   .object({
     orderId: orderIdSchema,

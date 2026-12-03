@@ -3,6 +3,7 @@ import type { RequestHandler } from "express";
 import type { AuthenticatedUser } from "../../middleware/authenticate.js";
 import { ApiError } from "../../lib/http/api-error.js";
 import { sendSuccess } from "../../lib/http/api-response.js";
+import { publishOrganizationEvent } from "../../sockets/index.js";
 
 import {
   createStockAdjustment,
@@ -132,6 +133,18 @@ export const createStockAdjustmentController: RequestHandler = async (
   const input = req.body as CreateStockAdjustmentInput;
 
   const result = await createStockAdjustment(context, input);
+
+  publishOrganizationEvent(context.organizationId, "inventory:adjusted", {
+    productId: result.product.id,
+    productName: result.product.name,
+    sku: result.product.sku,
+    movementId: result.movement.id,
+    type: result.movement.type,
+    quantity: result.movement.quantity.toString(),
+    onHand: result.inventory.onHand.toString(),
+    available: result.inventory.available.toString(),
+    updatedAt: result.inventory.updatedAt.toISOString(),
+  });
 
   return sendSuccess(res, result, 201);
 };
