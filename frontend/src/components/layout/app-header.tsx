@@ -1,6 +1,7 @@
-﻿"use client";
+"use client";
 
 import { Bell, Menu, Search } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 
 interface AppHeaderProps {
@@ -18,7 +19,19 @@ function getInitials(name: string): string {
 }
 
 export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
+  const pathname = usePathname();
   const { user, selectedOrganization } = useAuth();
+
+  const pageTitles: Record<string, string> = {
+    "/": "Dashboard",
+    "/orders": "Orders",
+    "/products": "Products",
+    "/customers": "Customers",
+    "/inventory": "Inventory",
+    "/reports": "Reports",
+  };
+
+  const pageTitle = pageTitles[pathname] ?? "OpsPulse";
 
   const initials = user ? getInitials(user.name) : "U";
 
@@ -43,7 +56,7 @@ export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
         </div>
 
         <span className="shrink-0 text-sm font-semibold text-slate-800">
-          Dashboard
+          {pageTitle}
         </span>
       </div>
 

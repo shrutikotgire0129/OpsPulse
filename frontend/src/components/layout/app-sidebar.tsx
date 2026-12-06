@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   ChevronDown,
@@ -116,7 +116,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             </p>
 
             <div className="space-y-1">
-              {group.items.map((item) => {
+              {group.items.filter((item) => item.name !== "Reports" || selectedOrganization?.role !== "MEMBER").map((item) => {
                 const Icon = item.icon;
 
                 const href =
@@ -130,7 +130,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                           ? "/customers"
                           : item.name === "Inventory"
                             ? "/inventory"
-                            : "#";
+                            : item.name === "Reports" ? "/reports" : "#";
 
                 const isActive = pathname === href && href !== "#";
 

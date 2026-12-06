@@ -13,7 +13,7 @@
         "db:migrate": "prisma migrate dev",
         "db:deploy": "prisma migrate deploy",
         "db:studio": "prisma studio",
-        "test:integration": "tsx --test tests/categories.integration.test.ts tests/products.integration.test.ts tests/customers.integration.test.ts tests/orders.integration.test.ts tests/payments.integration.test.ts tests/auth.integration.test.ts tests/auth.api.test.ts tests/auth.middleware.integration.test.ts tests/auth.logout.integration.test.ts tests/authorization.api.integration.test.ts tests/organization-context.integration.test.ts tests/analytics.schema.test.ts tests/analytics.dates.test.ts tests/analytics.integration.test.ts tests/analytics.api.integration.test.ts tests/inventory.integration.test.ts tests/inventory.api.integration.test.ts tests/realtime.integration.test.ts"
+        "test:integration": "tsx --test tests/categories.integration.test.ts tests/products.integration.test.ts tests/customers.integration.test.ts tests/orders.integration.test.ts tests/payments.integration.test.ts tests/auth.integration.test.ts tests/auth.api.test.ts tests/auth.middleware.integration.test.ts tests/auth.logout.integration.test.ts tests/authorization.api.integration.test.ts tests/organization-context.integration.test.ts tests/analytics.schema.test.ts tests/analytics.dates.test.ts tests/analytics.integration.test.ts tests/analytics.api.integration.test.ts tests/inventory.integration.test.ts tests/inventory.api.integration.test.ts tests/realtime.integration.test.ts tests/reports.integration.test.ts tests/reports.api.integration.test.ts"
     },
     "dependencies": {
         "@prisma/adapter-pg": "7.10.1",
@@ -22,6 +22,7 @@
         "cors": "2.8.5",
         "express": "5.3.0",
         "helmet": "8.1.0",
+        "pdfkit": "^0.21.0",
         "pg": "8.16.3",
         "socket.io": "4.8.4",
         "zod": "4.6.7"
@@ -30,6 +31,7 @@
         "@types/cors": "2.8.19",
         "@types/express": "5.0.3",
         "@types/node": "24.10.0",
+        "@types/pdfkit": "^0.17.7",
         "@types/pg": "8.15.5",
         "dotenv": "^18.0.10",
         "prisma": "7.10.1",

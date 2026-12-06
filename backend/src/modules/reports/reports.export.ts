@@ -1,0 +1,275 @@
+import PDFDocument from "pdfkit";
+
+import type {
+  CustomerReport,
+  ProductReport,
+  ReportExportFormat,
+  ReportType,
+  SalesReport,
+} from "./reports.types.js";
+
+type ReportData = SalesReport | ProductReport | CustomerReport;
+
+type ExportRow = string[];
+
+function csvCell(value: string): string {
+  const safeValue = /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value;
+
+  return `"${safeValue.replace(/"/g, '""')}"`;
+}
+
+function createReportRows(
+  reportType: ReportType,
+  report: ReportData,
+): ExportRow[] {
+  const rows: ExportRow[] = [
+    ["Report", reportType.toUpperCase()],
+    ["Start date", report.period.startDate],
+    ["End date", report.period.endDate],
+    ["Timezone", report.period.timezone],
+    ["Organization currency", report.period.currencyCode],
+    [],
+  ];
+
+  if (reportType === "sales") {
+    const sales = report as SalesReport;
+
+    rows.push(
+      ["Revenue by currency"],
+      ["Currency", "Gross revenue", "Refunds", "Net revenue"],
+    );
+
+    for (const item of sales.revenueByCurrency) {
+      rows.push([
+        item.currencyCode,
+        item.grossRevenue,
+        item.refunds,
+        item.netRevenue,
+      ]);
+    }
+
+    rows.push(
+      [],
+      ["Orders by currency"],
+      ["Currency", "Order count", "Total order value", "Average order value"],
+    );
+
+    for (const item of sales.ordersByCurrency) {
+      rows.push([
+        item.currencyCode,
+        String(item.orderCount),
+        item.totalOrderValue,
+        item.averageOrderValue,
+      ]);
+    }
+
+    rows.push(
+      [],
+      ["Revenue trend"],
+      ["Currency", "Date", "Gross revenue", "Refunds", "Net revenue"],
+    );
+
+    for (const series of sales.revenueTrend) {
+      for (const point of series.points) {
+        rows.push([
+          series.currencyCode,
+          point.date,
+          point.grossRevenue,
+          point.refunds,
+          point.netRevenue,
+        ]);
+      }
+    }
+
+    rows.push([], ["Total orders", String(sales.totalOrders)]);
+
+    return rows;
+  }
+
+  if (reportType === "products") {
+    const products = report as ProductReport;
+
+    rows.push(
+      ["Product performance"],
+      [
+        "Product ID",
+        "Product",
+        "SKU",
+        "Currency",
+        "Units sold",
+        "Order count",
+        "Total sales",
+      ],
+    );
+
+    for (const item of products.products) {
+      rows.push([
+        item.productId ?? "",
+        item.productName,
+        item.sku ?? "",
+        item.currencyCode,
+        item.unitsSold,
+        String(item.orderCount),
+        item.totalSales,
+      ]);
+    }
+
+    rows.push(
+      [],
+      ["Current inventory insights"],
+      [
+        "Product ID",
+        "Product",
+        "SKU",
+        "On hand",
+        "Reserved",
+        "Available",
+        "Reorder level",
+        "Below reorder level",
+      ],
+    );
+
+    for (const item of products.inventoryInsights) {
+      rows.push([
+        item.productId,
+        item.productName,
+        item.sku ?? "",
+        item.onHand,
+        item.reserved,
+        item.available,
+        item.reorderLevel,
+        String(item.belowReorderLevel),
+      ]);
+    }
+
+    return rows;
+  }
+
+  const customers = report as CustomerReport;
+
+  rows.push(
+    ["Customer summary"],
+    ["New customers", String(customers.summary.newCustomers)],
+    ["Active customers", String(customers.summary.activeCustomers)],
+    ["Repeat customers", String(customers.summary.repeatCustomers)],
+    [],
+    ["Customer growth"],
+    ["Date", "New customers"],
+  );
+
+  for (const item of customers.growth) {
+    rows.push([item.date, String(item.newCustomers)]);
+  }
+
+  rows.push(
+    [],
+    ["Customer purchase activity"],
+    [
+      "Customer ID",
+      "Customer",
+      "Email",
+      "Currency",
+      "Order count",
+      "Total order value",
+      "Last order",
+    ],
+  );
+
+  for (const item of customers.purchaseActivity) {
+    rows.push([
+      item.customerId,
+      item.customerName,
+      item.email ?? "",
+      item.currencyCode,
+      String(item.orderCount),
+      item.totalOrderValue,
+      item.lastOrderAt ?? "",
+    ]);
+  }
+
+  return rows;
+}
+
+function createPdfBuffer(title: string, rows: ExportRow[]): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const document = new PDFDocument({
+      size: "A4",
+      margin: 40,
+      bufferPages: true,
+      info: {
+        Title: title,
+        Author: "OpsPulse",
+        Subject: "Organization report export",
+      },
+    });
+
+    const chunks: Buffer[] = [];
+
+    document.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+
+    document.on("end", () => {
+      resolve(Buffer.concat(chunks));
+    });
+
+    document.on("error", reject);
+
+    document.fontSize(18).font("Helvetica-Bold").text(title);
+    document.moveDown(0.5);
+
+    document
+      .fontSize(9)
+      .font("Helvetica")
+      .fillColor("#555555")
+      .text("Generated by OpsPulse");
+
+    document.moveDown(1);
+    document.fillColor("#222222");
+
+    for (const row of rows) {
+      if (row.length === 0) {
+        document.moveDown(0.6);
+        continue;
+      }
+
+      if (document.y > 760) {
+        document.addPage();
+      }
+
+      const line = row.join(" | ");
+
+      document
+        .fontSize(row.length === 2 ? 9 : 8)
+        .font(row.length === 1 ? "Helvetica-Bold" : "Helvetica")
+        .text(line, {
+          width: 515,
+          lineGap: 2,
+        });
+    }
+
+    document.end();
+  });
+}
+
+export async function generateReportExport(
+  reportType: ReportType,
+  format: ReportExportFormat,
+  report: ReportData,
+): Promise<Buffer> {
+  const rows = createReportRows(reportType, report);
+
+  if (format === "csv") {
+    const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+
+    return Buffer.from(`\uFEFF${csv}\r\n`, "utf8");
+  }
+
+  const titles: Record<ReportType, string> = {
+    sales: "Sales Report",
+    products: "Product Report",
+    customers: "Customer Report",
+  };
+
+  return createPdfBuffer(titles[reportType], rows);
+}

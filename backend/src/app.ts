@@ -22,6 +22,7 @@ import { inventoryRouter } from "./modules/inventory/inventory.routes.js";
 import { orderRouter } from "./modules/orders/order.routes.js";
 import { paymentRouter } from "./modules/payments/payment.routes.js";
 import { productRouter } from "./modules/products/product.routes.js";
+import { reportsRouter } from "./modules/reports/reports.routes.js";
 
 const app: Express = express();
 
@@ -65,6 +66,7 @@ app.use("/api/v1/orders", ...businessApiMiddleware, orderRouter);
 app.use("/api/v1/payments", ...businessApiMiddleware, paymentRouter);
 app.use("/api/v1/analytics", ...businessApiMiddleware, analyticsRouter);
 app.use("/api/v1/inventory", ...businessApiMiddleware, inventoryRouter);
+app.use("/api/v1/reports", ...businessApiMiddleware, reportsRouter);
 
 // 404 and centralized error handling must remain last
 app.use(notFoundHandler);

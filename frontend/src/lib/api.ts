@@ -169,3 +169,80 @@ export async function apiRequest<T>(
 
   return (payload as ApiSuccess<T>).data;
 }
+
+export interface ApiDownload {
+  blob: Blob;
+  filename: string | null;
+}
+
+export async function apiDownload(
+  path: string,
+  organizationId: string,
+): Promise<ApiDownload> {
+  const headers = new Headers();
+
+  headers.set("Accept", "text/csv, application/pdf, application/json");
+  headers.set("X-Organization-Id", organizationId);
+
+  let response: Response;
+
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method: "GET",
+      headers,
+      credentials: "include",
+    });
+  } catch (cause: unknown) {
+    throw new ApiError(
+      0,
+      "NETWORK_ERROR",
+      cause instanceof Error && cause.name === "AbortError"
+        ? "The download request was cancelled."
+        : "Unable to connect to the OpsPulse server. Check your connection and try again.",
+    );
+  }
+
+  if (response.status === 401 && !path.startsWith("/api/v1/auth/")) {
+    unauthorizedHandler?.();
+  }
+
+  if (!response.ok) {
+    let payload: unknown;
+
+    try {
+      payload = await response.json();
+    } catch {
+      throw new ApiError(
+        response.status,
+        "INVALID_RESPONSE",
+        "The server returned an invalid response.",
+      );
+    }
+
+    if (isApiFailure(payload)) {
+      throw new ApiError(
+        response.status,
+        payload.error.code,
+        payload.error.message,
+        payload.error.details,
+        payload.meta?.requestId,
+      );
+    }
+
+    throw new ApiError(
+      response.status,
+      "REQUEST_FAILED",
+      "The report download could not be completed.",
+    );
+  }
+
+  const contentDisposition = response.headers.get("Content-Disposition");
+  const filenameMatch = contentDisposition?.match(
+    /filename="([^"]+)"/i,
+  );
+
+  return {
+    blob: await response.blob(),
+    filename: filenameMatch?.[1] ?? null,
+  };
+}
