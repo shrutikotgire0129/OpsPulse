@@ -10,6 +10,15 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
   unauthorizedHandler = handler;
 }
 
+function isAbortError(cause: unknown): boolean {
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "name" in cause &&
+    cause.name === "AbortError"
+  );
+}
+
 export interface ApiMeta {
   requestId?: string;
 }
@@ -108,7 +117,7 @@ export async function apiRequest<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (cause: unknown) {
-    if (cause instanceof Error && cause.name === "AbortError") {
+    if (isAbortError(cause)) {
       throw cause;
     }
 
@@ -196,7 +205,7 @@ export async function apiDownload(
     throw new ApiError(
       0,
       "NETWORK_ERROR",
-      cause instanceof Error && cause.name === "AbortError"
+      isAbortError(cause)
         ? "The download request was cancelled."
         : "Unable to connect to the OpsPulse server. Check your connection and try again.",
     );
