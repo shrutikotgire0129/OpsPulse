@@ -11,11 +11,13 @@ const server = createServer(app);
 
 initializeSocketServer(server);
 
-server.listen(env.PORT, () => {
-  console.log(`OpsPulse API running at http://localhost:${env.PORT}`);
-  console.log(`Health endpoint: http://localhost:${env.PORT}/api/v1/health`);
+server.listen(env.API_PORT, () => {
+  console.log(`OpsPulse API running at http://localhost:${env.API_PORT}`);
   console.log(
-    `Readiness endpoint: http://localhost:${env.PORT}/api/v1/health/ready`,
+    `Health endpoint: http://localhost:${env.API_PORT}/api/v1/health`,
+  );
+  console.log(
+    `Readiness endpoint: http://localhost:${env.API_PORT}/api/v1/health/ready`,
   );
   console.log("Socket.IO server initialized.");
 });

@@ -11,7 +11,7 @@ const envSchema = z.object({
       "DATABASE_URL must be a PostgreSQL connection URL",
     ),
 
-  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
 
   FRONTEND_URL: z.string().url().default("http://localhost:3000"),
 
