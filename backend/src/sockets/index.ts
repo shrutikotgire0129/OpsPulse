@@ -8,6 +8,7 @@ import {
   hashSessionToken,
   SESSION_COOKIE_NAME,
 } from "../modules/auth/session.js";
+import { isAllowedRequestOrigin } from "./origin.js";
 
 const SESSION_REVALIDATION_INTERVAL_MS = 60_000;
 
@@ -201,17 +202,13 @@ export function initializeSocketServer(
       credentials: true,
     },
     allowRequest: (request, callback) => {
-      const origin = request.headers.origin;
-
-      callback(null, typeof origin === "string" && origin === allowedOrigin);
+      callback(null, isAllowedRequestOrigin(request.headers, allowedOrigin));
     },
   });
 
   io.use(async (socket, next) => {
     try {
-      const origin = socket.handshake.headers.origin;
-
-      if (origin !== allowedOrigin) {
+      if (!isAllowedRequestOrigin(socket.handshake.headers, allowedOrigin)) {
         return next(new Error("Origin not allowed."));
       }
 
