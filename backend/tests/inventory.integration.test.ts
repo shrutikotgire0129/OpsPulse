@@ -16,7 +16,6 @@ import {
 import type { InventoryContext } from "../src/modules/inventory/inventory.types.js";
 
 test("Inventory service PostgreSQL integration", async (t) => {
-  // Never run destructive integration tests against another database.
   const databaseName = decodeURIComponent(
     new URL(env.DATABASE_URL).pathname.replace(/^\/+/, ""),
   );
@@ -105,43 +104,58 @@ test("Inventory service PostgreSQL integration", async (t) => {
     await t.test(
       "creates stock IN and records a positive movement",
       async () => {
-        const result = await createStockAdjustment(context, {
-          productId,
-          type: "IN",
-          quantity: "10.5000",
-          reason: "Initial stock receipt",
-        });
+        const result = await createStockAdjustment(
+          context,
+          {
+            productId,
+            type: "IN",
+            quantity: "10.5000",
+            reason: "Initial stock receipt",
+          },
+          `${uniqueId}-stock-in`,
+        );
 
         assert.equal(result.inventory.onHand.toString(), "10.5");
         assert.equal(result.inventory.available.toString(), "10.5");
         assert.equal(result.movement.type, "IN");
         assert.equal(result.movement.quantity.toString(), "10.5");
+        assert.equal(result.replayed, false);
       },
     );
 
     await t.test("stores stock OUT as a negative ledger movement", async () => {
-      const result = await createStockAdjustment(context, {
-        productId,
-        type: "OUT",
-        quantity: "2.2500",
-        reason: "Damaged stock",
-      });
+      const result = await createStockAdjustment(
+        context,
+        {
+          productId,
+          type: "OUT",
+          quantity: "2.2500",
+          reason: "Damaged stock",
+        },
+        `${uniqueId}-stock-out`,
+      );
 
       assert.equal(result.inventory.onHand.toString(), "8.25");
       assert.equal(result.movement.type, "OUT");
       assert.equal(result.movement.quantity.toString(), "-2.25");
+      assert.equal(result.replayed, false);
     });
 
     await t.test("supports signed stock adjustments", async () => {
-      const result = await createStockAdjustment(context, {
-        productId,
-        type: "ADJUSTMENT",
-        quantity: "-0.2500",
-        reason: "Physical stock correction",
-      });
+      const result = await createStockAdjustment(
+        context,
+        {
+          productId,
+          type: "ADJUSTMENT",
+          quantity: "-0.2500",
+          reason: "Physical stock correction",
+        },
+        `${uniqueId}-signed-adjustment`,
+      );
 
       assert.equal(result.inventory.onHand.toString(), "8");
       assert.equal(result.movement.quantity.toString(), "-0.25");
+      assert.equal(result.replayed, false);
     });
 
     await t.test(
@@ -149,12 +163,16 @@ test("Inventory service PostgreSQL integration", async (t) => {
       async () => {
         await assert.rejects(
           () =>
-            createStockAdjustment(context, {
-              productId,
-              type: "OUT",
-              quantity: "9",
-              reason: "Excessive stock removal",
-            }),
+            createStockAdjustment(
+              context,
+              {
+                productId,
+                type: "OUT",
+                quantity: "9",
+                reason: "Excessive stock removal",
+              },
+              `${uniqueId}-excessive-out`,
+            ),
           (error: unknown) =>
             error instanceof ApiError &&
             error.code === "INSUFFICIENT_STOCK" &&
@@ -171,12 +189,16 @@ test("Inventory service PostgreSQL integration", async (t) => {
       async () => {
         await assert.rejects(
           () =>
-            createStockAdjustment(context, {
-              productId: otherProductId,
-              type: "IN",
-              quantity: "5",
-              reason: "Cross organization attempt",
-            }),
+            createStockAdjustment(
+              context,
+              {
+                productId: otherProductId,
+                type: "IN",
+                quantity: "5",
+                reason: "Cross organization attempt",
+              },
+              `${uniqueId}-cross-organization`,
+            ),
           (error: unknown) =>
             error instanceof ApiError &&
             error.code === "PRODUCT_NOT_FOUND" &&
@@ -274,20 +296,27 @@ test("Inventory service PostgreSQL integration", async (t) => {
     await t.test(
       "rejects concurrent stock OUT without overselling",
       async () => {
-        // Current balance is 8. Only one of these two 7-unit removals may succeed.
         const results = await Promise.allSettled([
-          createStockAdjustment(context, {
-            productId,
-            type: "OUT",
-            quantity: "7",
-            reason: "Concurrent stock removal A",
-          }),
-          createStockAdjustment(context, {
-            productId,
-            type: "OUT",
-            quantity: "7",
-            reason: "Concurrent stock removal B",
-          }),
+          createStockAdjustment(
+            context,
+            {
+              productId,
+              type: "OUT",
+              quantity: "7",
+              reason: "Concurrent stock removal A",
+            },
+            `${uniqueId}-concurrent-out-a`,
+          ),
+          createStockAdjustment(
+            context,
+            {
+              productId,
+              type: "OUT",
+              quantity: "7",
+              reason: "Concurrent stock removal B",
+            },
+            `${uniqueId}-concurrent-out-b`,
+          ),
         ]);
 
         const fulfilled = results.filter(
@@ -342,10 +371,311 @@ test("Inventory service PostgreSQL integration", async (t) => {
       },
     );
 
-    // Ensure the second organization was actually isolated.
+    await t.test(
+      "replays the original movement for the same key and payload",
+      async () => {
+        const key = `${uniqueId}-replay`;
+        const input = {
+          productId,
+          type: "IN" as const,
+          quantity: "3",
+          reason: "Idempotency replay test",
+        };
+
+        const first = await createStockAdjustment(context, input, key);
+        const second = await createStockAdjustment(context, input, key);
+
+        assert.equal(first.replayed, false);
+        assert.equal(second.replayed, true);
+        assert.equal(second.movement.id, first.movement.id);
+        assert.equal(second.inventory.onHand.toString(), "4");
+        assert.equal(second.inventory.available.toString(), "4");
+
+        const movementCount = await prisma.stockMovement.count({
+          where: {
+            organizationId: context.organizationId,
+            idempotencyKey: key,
+          },
+        });
+
+        assert.equal(movementCount, 1);
+
+        const detail = await getInventoryDetail(context, productId);
+        assert.equal(detail.inventory.onHand, "4");
+      },
+    );
+
+    await t.test(
+      "rejects reuse of an idempotency key with a different payload",
+      async () => {
+        const key = `${uniqueId}-payload-mismatch`;
+
+        await createStockAdjustment(
+          context,
+          {
+            productId,
+            type: "IN",
+            quantity: "2",
+            reason: "Original payload",
+          },
+          key,
+        );
+
+        await assert.rejects(
+          () =>
+            createStockAdjustment(
+              context,
+              {
+                productId,
+                type: "IN",
+                quantity: "3",
+                reason: "Changed payload",
+              },
+              key,
+            ),
+          (error: unknown) =>
+            error instanceof ApiError &&
+            error.code === "IDEMPOTENCY_KEY_REUSED" &&
+            error.statusCode === 409,
+        );
+
+        const movementCount = await prisma.stockMovement.count({
+          where: {
+            organizationId: context.organizationId,
+            idempotencyKey: key,
+          },
+        });
+
+        assert.equal(movementCount, 1);
+      },
+    );
+
+    await t.test(
+      "allows a failed adjustment key to be reused after stock is replenished",
+      async () => {
+        const key = `${uniqueId}-failed-retry`;
+
+        const input = {
+          productId,
+          type: "OUT" as const,
+          quantity: "7",
+          reason: "Retry after insufficient stock",
+        };
+
+        await assert.rejects(
+          () => createStockAdjustment(context, input, key),
+          (error: unknown) =>
+            error instanceof ApiError &&
+            error.code === "INSUFFICIENT_STOCK" &&
+            error.statusCode === 409,
+        );
+
+        const failedMovementCount = await prisma.stockMovement.count({
+          where: {
+            organizationId: context.organizationId,
+            idempotencyKey: key,
+          },
+        });
+
+        assert.equal(failedMovementCount, 0);
+
+        await createStockAdjustment(
+          context,
+          {
+            productId,
+            type: "IN",
+            quantity: "7",
+            reason: "Replenishment for retry test",
+          },
+          `${uniqueId}-retry-replenishment`,
+        );
+
+        const retry = await createStockAdjustment(context, input, key);
+
+        assert.equal(retry.replayed, false);
+        assert.equal(retry.movement.quantity.toString(), "-7");
+
+        const detail = await getInventoryDetail(context, productId);
+        assert.equal(detail.inventory.onHand, "6");
+      },
+    );
+
+    await t.test(
+      "allows the same idempotency key in different organizations",
+      async () => {
+        const key = `${uniqueId}-organization-scope`;
+
+        const first = await createStockAdjustment(
+          context,
+          {
+            productId,
+            type: "IN",
+            quantity: "1",
+            reason: "First organization",
+          },
+          key,
+        );
+
+        const second = await createStockAdjustment(
+          otherContext,
+          {
+            productId: otherProductId,
+            type: "IN",
+            quantity: "2",
+            reason: "Second organization",
+          },
+          key,
+        );
+
+        assert.equal(first.replayed, false);
+        assert.equal(second.replayed, false);
+        assert.notEqual(first.movement.id, second.movement.id);
+
+        const movementCount = await prisma.stockMovement.count({
+          where: {
+            idempotencyKey: key,
+          },
+        });
+
+        assert.equal(movementCount, 2);
+      },
+    );
+
+    await t.test(
+      "creates only one movement for concurrent duplicate requests",
+      async () => {
+        const key = `${uniqueId}-concurrent-duplicate`;
+        const input = {
+          productId,
+          type: "IN" as const,
+          quantity: "4",
+          reason: "Concurrent duplicate request",
+        };
+
+        const results = await Promise.all([
+          createStockAdjustment(context, input, key),
+          createStockAdjustment(context, input, key),
+        ]);
+
+        assert.equal(
+          results.filter((result) => result.replayed === false).length,
+          1,
+        );
+
+        assert.equal(
+          results.filter((result) => result.replayed === true).length,
+          1,
+        );
+
+        assert.equal(results[0].movement.id, results[1].movement.id);
+
+        const movementCount = await prisma.stockMovement.count({
+          where: {
+            organizationId: context.organizationId,
+            idempotencyKey: key,
+          },
+        });
+
+        assert.equal(movementCount, 1);
+
+        const detail = await getInventoryDetail(context, productId);
+        assert.equal(detail.inventory.onHand, "11");
+      },
+    );
+
+    await t.test(
+      "rejects concurrent reuse of one key across different products in the same organization",
+      async () => {
+        const competingProduct = await prisma.product.create({
+          data: {
+            organizationId: context.organizationId,
+            name: "Inventory Competing Product",
+            slug: `inventory-competing-product-${uniqueId}`,
+            sku: `INV-COMPETING-${uniqueId}`,
+            price: "75.0000",
+            currencyCode: "INR",
+            status: "ACTIVE",
+          },
+        });
+
+        productIds.push(competingProduct.id);
+
+        const key = `${uniqueId}-concurrent-cross-product`;
+        const results = await Promise.allSettled([
+          createStockAdjustment(
+            context,
+            {
+              productId,
+              type: "IN",
+              quantity: "1",
+              reason: "Concurrent cross-product request",
+            },
+            key,
+          ),
+          createStockAdjustment(
+            context,
+            {
+              productId: competingProduct.id,
+              type: "IN",
+              quantity: "1",
+              reason: "Concurrent cross-product request",
+            },
+            key,
+          ),
+        ]);
+
+        const fulfilled = results.filter(
+          (result) => result.status === "fulfilled",
+        );
+        const rejected = results.filter(
+          (result) => result.status === "rejected",
+        );
+
+        assert.equal(fulfilled.length, 1);
+        assert.equal(rejected.length, 1);
+
+        const rejection = rejected[0];
+        assert.ok(rejection);
+        assert.equal(rejection.status, "rejected");
+        assert.ok(rejection.reason instanceof ApiError);
+        assert.equal(rejection.reason.code, "IDEMPOTENCY_KEY_REUSED");
+
+        const winner = fulfilled[0];
+        assert.ok(winner);
+        assert.equal(winner.status, "fulfilled");
+
+        const movementCount = await prisma.stockMovement.count({
+          where: {
+            organizationId: context.organizationId,
+            idempotencyKey: key,
+          },
+        });
+
+        assert.equal(movementCount, 1);
+
+        const firstProductDetail = await getInventoryDetail(
+          context,
+          productId,
+        );
+        const competingProductDetail = await getInventoryDetail(
+          context,
+          competingProduct.id,
+        );
+
+        const winningProductId = winner.value.product.id;
+
+        assert.equal(
+          firstProductDetail.inventory.onHand,
+          winningProductId === productId ? "12" : "11",
+        );
+        assert.equal(
+          competingProductDetail.inventory.onHand,
+          winningProductId === competingProduct.id ? "1" : "0",
+        );
+      },
+    );
     assert.ok(otherContext.organizationId !== context.organizationId);
   } finally {
-    // Restrict cleanup to organizations created by this test run.
     if (organizationIds.length > 0) {
       await prisma.stockMovement.deleteMany({
         where: {

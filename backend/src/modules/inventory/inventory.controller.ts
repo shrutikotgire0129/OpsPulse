@@ -84,6 +84,30 @@ function getValidatedValue<T>(
   return value as T;
 }
 
+function getIdempotencyKey(req: Parameters<RequestHandler>[0]): string {
+  const headerValue = req.get("Idempotency-Key");
+
+  if (headerValue === undefined) {
+    throw new ApiError(
+      400,
+      "IDEMPOTENCY_KEY_REQUIRED",
+      "The Idempotency-Key header is required.",
+    );
+  }
+
+  const key = headerValue.trim();
+
+  if (key.length === 0 || key.length > 255) {
+    throw new ApiError(
+      400,
+      "INVALID_IDEMPOTENCY_KEY",
+      "The Idempotency-Key header must contain between 1 and 255 characters.",
+    );
+  }
+
+  return key;
+}
+
 export const listInventoryController: RequestHandler = async (_req, res) => {
   const context = getInventoryContext(res);
   const query = getValidatedValue<ListInventoryQuery>(res, "query");
@@ -131,20 +155,25 @@ export const createStockAdjustmentController: RequestHandler = async (
 ) => {
   const context = getInventoryContext(res);
   const input = req.body as CreateStockAdjustmentInput;
+  const idempotencyKey = getIdempotencyKey(req);
 
-  const result = await createStockAdjustment(context, input);
+  const result = await createStockAdjustment(context, input, idempotencyKey);
 
-  publishOrganizationEvent(context.organizationId, "inventory:adjusted", {
-    productId: result.product.id,
-    productName: result.product.name,
-    sku: result.product.sku,
-    movementId: result.movement.id,
-    type: result.movement.type,
-    quantity: result.movement.quantity.toString(),
-    onHand: result.inventory.onHand.toString(),
-    available: result.inventory.available.toString(),
-    updatedAt: result.inventory.updatedAt.toISOString(),
-  });
+  const { replayed, ...response } = result;
 
-  return sendSuccess(res, result, 201);
+  if (!replayed) {
+    publishOrganizationEvent(context.organizationId, "inventory:adjusted", {
+      productId: result.product.id,
+      productName: result.product.name,
+      sku: result.product.sku,
+      movementId: result.movement.id,
+      type: result.movement.type,
+      quantity: result.movement.quantity.toString(),
+      onHand: result.inventory.onHand.toString(),
+      available: result.inventory.available.toString(),
+      updatedAt: result.inventory.updatedAt.toISOString(),
+    });
+  }
+
+  return sendSuccess(res, response, replayed ? 200 : 201);
 };

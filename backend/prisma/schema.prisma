@@ -568,12 +568,21 @@ model StockMovement {
 
   createdById String?
 
+  // Idempotency
+  idempotencyKey    String? @db.VarChar(255)
+  requestFingerprint String? @db.VarChar(64)
+
+  // Original balance snapshot after this movement
+  onHandAfter    Decimal? @db.Decimal(19, 4)
+  availableAfter Decimal? @db.Decimal(19, 4)
+
   organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   inventoryItem InventoryItem @relation(fields: [inventoryItemId, organizationId], references: [id, organizationId], onDelete: Restrict)
   createdBy     User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
 
+  @@unique([organizationId, idempotencyKey])
   @@index([organizationId, createdAt])
   @@index([inventoryItemId, createdAt])
   @@index([organizationId, type, createdAt])

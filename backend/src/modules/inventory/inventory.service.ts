@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { Prisma } from "../../generated/prisma/client.js";
 
 import { ApiError } from "../../lib/http/api-error.js";
@@ -10,145 +12,316 @@ import type {
   ListMovementsQuery,
 } from "./inventory.types.js";
 
+function createAdjustmentFingerprint(input: CreateStockAdjustmentInput) {
+  const canonicalPayload = JSON.stringify({
+    productId: input.productId,
+    type: input.type,
+    quantity: new Prisma.Decimal(input.quantity).toFixed(4),
+    reason: input.reason,
+    referenceType: input.referenceType ?? null,
+    referenceId: input.referenceId ?? null,
+    notes: input.notes ?? null,
+  });
+
+  return createHash("sha256").update(canonicalPayload).digest("hex");
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2002"
+  );
+}
+
+async function findExistingStockAdjustment(
+  client: Prisma.TransactionClient | typeof prisma,
+  context: InventoryContext,
+  idempotencyKey: string,
+  fingerprint: string,
+) {
+  const existing = await client.stockMovement.findUnique({
+    where: {
+      organizationId_idempotencyKey: {
+        organizationId: context.organizationId,
+        idempotencyKey,
+      },
+    },
+    include: {
+      inventoryItem: {
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              sku: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!existing) {
+    return null;
+  }
+
+  if (existing.requestFingerprint !== fingerprint) {
+    throw new ApiError(
+      409,
+      "IDEMPOTENCY_KEY_REUSED",
+      "This idempotency key has already been used with a different stock adjustment.",
+    );
+  }
+
+  const { inventoryItem, ...movement } = existing;
+
+  // Use the original movement's balance snapshot rather than the
+  // current inventory balance, which may have changed since the request.
+  const onHand = existing.onHandAfter ?? inventoryItem.onHand;
+  const available =
+    existing.availableAfter ??
+    inventoryItem.onHand.minus(inventoryItem.reserved);
+  const reserved = onHand.minus(available);
+
+  return {
+    product: inventoryItem.product,
+    inventory: {
+      ...inventoryItem,
+      onHand,
+      reserved,
+      available,
+      updatedAt: existing.createdAt,
+    },
+    movement,
+    replayed: true as const,
+  };
+}
+
 export async function createStockAdjustment(
   context: InventoryContext,
   input: CreateStockAdjustmentInput,
+  idempotencyKey: string,
 ) {
+  const normalizedKey = idempotencyKey.trim();
+
+  if (!normalizedKey || normalizedKey.length > 255) {
+    throw new ApiError(
+      400,
+      "INVALID_IDEMPOTENCY_KEY",
+      "The Idempotency-Key header must contain between 1 and 255 characters.",
+    );
+  }
+
+  const fingerprint = createAdjustmentFingerprint(input);
+
+  // Fast path: return a previously committed request without
+  // acquiring inventory locks or modifying stock.
+  const existing = await findExistingStockAdjustment(
+    prisma,
+    context,
+    normalizedKey,
+    fingerprint,
+  );
+
+  if (existing) {
+    return existing;
+  }
+
   const delta =
     input.type === "OUT"
       ? new Prisma.Decimal(input.quantity).negated()
       : new Prisma.Decimal(input.quantity);
 
-  return prisma.$transaction(async (tx) => {
-    // Verify that the product belongs to this organization.
-    const product = await tx.product.findFirst({
-      where: {
-        id: input.productId,
-        organizationId: context.organizationId,
-      },
-      select: {
-        id: true,
-        name: true,
-        sku: true,
-      },
-    });
-
-    if (!product) {
-      throw new ApiError(
-        404,
-        "PRODUCT_NOT_FOUND",
-        "The requested product was not found in this organization.",
+  try {
+    return await prisma.$transaction(async (tx) => {
+      // Recheck inside the transaction. This handles a duplicate request
+      // that committed after the initial lookup.
+      const existingInsideTransaction = await findExistingStockAdjustment(
+        tx,
+        context,
+        normalizedKey,
+        fingerprint,
       );
-    }
 
-    // Create the inventory record on first stock activity.
-    const inventoryItem = await tx.inventoryItem.upsert({
-      where: {
-        productId_organizationId: {
+      if (existingInsideTransaction) {
+        return existingInsideTransaction;
+      }
+
+      // Verify that the product belongs to this organization.
+      const product = await tx.product.findFirst({
+        where: {
+          id: input.productId,
+          organizationId: context.organizationId,
+        },
+        select: {
+          id: true,
+          name: true,
+          sku: true,
+        },
+      });
+
+      if (!product) {
+        throw new ApiError(
+          404,
+          "PRODUCT_NOT_FOUND",
+          "The requested product was not found in this organization.",
+        );
+      }
+
+      // Create the inventory record on first stock activity.
+      const inventoryItem = await tx.inventoryItem.upsert({
+        where: {
+          productId_organizationId: {
+            productId: product.id,
+            organizationId: context.organizationId,
+          },
+        },
+        create: {
           productId: product.id,
           organizationId: context.organizationId,
         },
-      },
-      create: {
-        productId: product.id,
-        organizationId: context.organizationId,
-      },
-      update: {},
-    });
+        update: {},
+      });
 
-    // Lock the inventory row until the transaction commits or rolls back.
-    await tx.$queryRaw<Array<{ id: string }>>(
-      Prisma.sql`
-        SELECT "id"
-        FROM "InventoryItem"
-        WHERE "id" = ${inventoryItem.id}
-          AND "organizationId" = ${context.organizationId}
-        FOR UPDATE
-      `,
+      // Lock the inventory row until the transaction commits or rolls back.
+      await tx.$queryRaw<Array<{ id: string }>>(
+        Prisma.sql`
+          SELECT "id"
+          FROM "InventoryItem"
+          WHERE "id" = ${inventoryItem.id}
+            AND "organizationId" = ${context.organizationId}
+          FOR UPDATE
+        `,
+      );
+
+      // Recheck after acquiring the inventory lock. This serializes
+      // concurrent requests using the same key for the same product.
+      const existingAfterLock = await findExistingStockAdjustment(
+        tx,
+        context,
+        normalizedKey,
+        fingerprint,
+      );
+
+      if (existingAfterLock) {
+        return existingAfterLock;
+      }
+
+      // Re-read the balance after obtaining the row lock.
+      const currentInventory = await tx.inventoryItem.findUnique({
+        where: {
+          id_organizationId: {
+            id: inventoryItem.id,
+            organizationId: context.organizationId,
+          },
+        },
+      });
+
+      if (!currentInventory) {
+        throw new ApiError(
+          404,
+          "INVENTORY_ITEM_NOT_FOUND",
+          "The inventory record could not be found.",
+        );
+      }
+
+      const newOnHand = currentInventory.onHand.plus(delta);
+
+      if (newOnHand.lessThan(0)) {
+        throw new ApiError(
+          409,
+          "INSUFFICIENT_STOCK",
+          "This adjustment would make physical stock negative.",
+          {
+            onHand: currentInventory.onHand.toString(),
+            requestedQuantity: delta.abs().toString(),
+          },
+        );
+      }
+
+      if (newOnHand.lessThan(currentInventory.reserved)) {
+        throw new ApiError(
+          409,
+          "INSUFFICIENT_AVAILABLE_STOCK",
+          "This adjustment would reduce stock below the quantity reserved for orders.",
+          {
+            onHand: currentInventory.onHand.toString(),
+            reserved: currentInventory.reserved.toString(),
+            available: currentInventory.onHand
+              .minus(currentInventory.reserved)
+              .toString(),
+          },
+        );
+      }
+
+      const updatedInventory = await tx.inventoryItem.update({
+        where: {
+          id_organizationId: {
+            id: inventoryItem.id,
+            organizationId: context.organizationId,
+          },
+        },
+        data: {
+          onHand: newOnHand,
+        },
+      });
+
+      const availableAfter = updatedInventory.onHand.minus(
+        updatedInventory.reserved,
+      );
+
+      // The stock change and idempotency record are committed atomically.
+      const movement = await tx.stockMovement.create({
+        data: {
+          organizationId: context.organizationId,
+          inventoryItemId: inventoryItem.id,
+          type: input.type,
+          quantity: delta,
+          reason: input.reason,
+          referenceType: input.referenceType,
+          referenceId: input.referenceId,
+          notes: input.notes,
+          createdById: context.userId ?? null,
+          idempotencyKey: normalizedKey,
+          requestFingerprint: fingerprint,
+          onHandAfter: updatedInventory.onHand,
+          availableAfter,
+        },
+      });
+
+      return {
+        product,
+        inventory: {
+          ...updatedInventory,
+          available: availableAfter,
+        },
+        movement,
+        replayed: false as const,
+      };
+    });
+  } catch (error) {
+    // Concurrent requests for the same key but different inventory rows
+    // can race. The organization-scoped unique constraint guarantees
+    // only one movement commits. Recover the winning request here.
+    if (!isUniqueConstraintError(error)) {
+      throw error;
+    }
+
+    const concurrentResult = await findExistingStockAdjustment(
+      prisma,
+      context,
+      normalizedKey,
+      fingerprint,
     );
 
-    // Re-read the balance after obtaining the row lock.
-    const currentInventory = await tx.inventoryItem.findUnique({
-      where: {
-        id_organizationId: {
-          id: inventoryItem.id,
-          organizationId: context.organizationId,
-        },
-      },
-    });
-
-    if (!currentInventory) {
-      throw new ApiError(
-        404,
-        "INVENTORY_ITEM_NOT_FOUND",
-        "The inventory record could not be found.",
-      );
+    if (concurrentResult) {
+      return concurrentResult;
     }
 
-    const newOnHand = currentInventory.onHand.plus(delta);
-
-    if (newOnHand.lessThan(0)) {
-      throw new ApiError(
-        409,
-        "INSUFFICIENT_STOCK",
-        "This adjustment would make physical stock negative.",
-        {
-          onHand: currentInventory.onHand.toString(),
-          requestedQuantity: delta.abs().toString(),
-        },
-      );
-    }
-
-    if (newOnHand.lessThan(currentInventory.reserved)) {
-      throw new ApiError(
-        409,
-        "INSUFFICIENT_AVAILABLE_STOCK",
-        "This adjustment would reduce stock below the quantity reserved for orders.",
-        {
-          onHand: currentInventory.onHand.toString(),
-          reserved: currentInventory.reserved.toString(),
-          available: currentInventory.onHand
-            .minus(currentInventory.reserved)
-            .toString(),
-        },
-      );
-    }
-
-    const updatedInventory = await tx.inventoryItem.update({
-      where: {
-        id_organizationId: {
-          id: inventoryItem.id,
-          organizationId: context.organizationId,
-        },
-      },
-      data: {
-        onHand: newOnHand,
-      },
-    });
-
-    const movement = await tx.stockMovement.create({
-      data: {
-        organizationId: context.organizationId,
-        inventoryItemId: inventoryItem.id,
-        type: input.type,
-        quantity: delta,
-        reason: input.reason,
-        referenceType: input.referenceType,
-        referenceId: input.referenceId,
-        notes: input.notes,
-        createdById: context.userId ?? null,
-      },
-    });
-
-    return {
-      product,
-      inventory: {
-        ...updatedInventory,
-        available: updatedInventory.onHand.minus(updatedInventory.reserved),
-      },
-      movement,
-    };
-  });
+    throw error;
+  }
 }
 
 export async function listInventory(

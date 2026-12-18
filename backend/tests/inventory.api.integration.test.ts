@@ -341,6 +341,7 @@ test("Inventory production API authentication and authorization integration", as
             headers: {
               "Content-Type": "application/json",
               ...headersFor(tokens.owner),
+              "Idempotency-Key": `${uniqueId}-owner-adjustment`,
             },
             body: JSON.stringify(adjustmentBody),
           },
@@ -357,6 +358,133 @@ test("Inventory production API authentication and authorization integration", as
         assert.equal(payload.data.movement.type, "IN");
         assert.equal(payload.data.movement.createdById, owner.id);
       });
+
+      await t.test(
+        "rejects stock adjustments without an idempotency key",
+        async () => {
+          const response = await fetch(
+            `${baseUrl}/api/v1/inventory/adjustments`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...headersFor(tokens.owner),
+              },
+              body: JSON.stringify(adjustmentBody),
+            },
+          );
+
+          const payload = await response.json();
+
+          assert.equal(response.status, 400);
+          assert.equal(payload.success, false);
+          assert.equal(payload.error.code, "IDEMPOTENCY_KEY_REQUIRED");
+        },
+      );
+
+      await t.test("rejects a blank idempotency key", async () => {
+        const response = await fetch(
+          `${baseUrl}/api/v1/inventory/adjustments`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...headersFor(tokens.owner),
+              "Idempotency-Key": "   ",
+            },
+            body: JSON.stringify(adjustmentBody),
+          },
+        );
+
+        const payload = await response.json();
+
+        assert.equal(response.status, 400);
+        assert.equal(payload.success, false);
+        assert.equal(payload.error.code, "INVALID_IDEMPOTENCY_KEY");
+      });
+
+      await t.test(
+        "rejects an idempotency key longer than 255 characters",
+        async () => {
+          const response = await fetch(
+            `${baseUrl}/api/v1/inventory/adjustments`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...headersFor(tokens.owner),
+                "Idempotency-Key": "k".repeat(256),
+              },
+              body: JSON.stringify(adjustmentBody),
+            },
+          );
+
+          const payload = await response.json();
+
+          assert.equal(response.status, 400);
+          assert.equal(payload.success, false);
+          assert.equal(payload.error.code, "INVALID_IDEMPOTENCY_KEY");
+        },
+      );
+
+      await t.test(
+        "replays an OWNER adjustment with the same key and payload",
+        async () => {
+          const response = await fetch(
+            `${baseUrl}/api/v1/inventory/adjustments`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...headersFor(tokens.owner),
+                "Idempotency-Key": `${uniqueId}-owner-adjustment`,
+              },
+              body: JSON.stringify(adjustmentBody),
+            },
+          );
+
+          const payload = await response.json();
+
+          assert.equal(response.status, 200);
+          assert.equal(payload.success, true);
+          const originalMovement = await prisma.stockMovement.findFirst({
+            where: {
+              idempotencyKey: `${uniqueId}-owner-adjustment`,
+            },
+          });
+
+          assert.ok(originalMovement);
+          assert.equal(payload.data.movement.id, originalMovement.id);
+          assert.equal(payload.data.movement.quantity, "10");
+        },
+      );
+
+      await t.test(
+        "rejects an OWNER idempotency key reused with a different payload",
+        async () => {
+          const response = await fetch(
+            `${baseUrl}/api/v1/inventory/adjustments`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...headersFor(tokens.owner),
+                "Idempotency-Key": `${uniqueId}-owner-adjustment`,
+              },
+              body: JSON.stringify({
+                ...adjustmentBody,
+                quantity: "11.0000",
+              }),
+            },
+          );
+
+          const payload = await response.json();
+
+          assert.equal(response.status, 409);
+          assert.equal(payload.success, false);
+          assert.equal(payload.error.code, "IDEMPOTENCY_KEY_REUSED");
+        },
+      );
 
       await t.test("OWNER can read the created stock movement", async () => {
         const response = await fetch(
@@ -395,6 +523,7 @@ test("Inventory production API authentication and authorization integration", as
             headers: {
               "Content-Type": "application/json",
               ...headersFor(tokens.manager),
+              "Idempotency-Key": `${uniqueId}-manager-adjustment`,
             },
             body: JSON.stringify({
               productId: product.id,
@@ -412,6 +541,81 @@ test("Inventory production API authentication and authorization integration", as
         assert.equal(payload.data.inventory.onHand, "12");
         assert.equal(payload.data.movement.createdById, manager.id);
       });
+
+      await t.test(
+        "concurrent duplicate API adjustments create one movement",
+        async () => {
+          const idempotencyKey = `${uniqueId}-concurrent-api-adjustment`;
+          const body = {
+            productId: product.id,
+            type: "IN",
+            quantity: "1.0000",
+            reason: "Concurrent API idempotency test",
+          };
+
+          const responses = await Promise.all(
+            Array.from({ length: 2 }, () =>
+              fetch(`${baseUrl}/api/v1/inventory/adjustments`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  ...headersFor(tokens.owner),
+                  "Idempotency-Key": idempotencyKey,
+                },
+                body: JSON.stringify(body),
+              }),
+            ),
+          );
+
+          const results = await Promise.all(
+            responses.map(async (response) => ({
+              status: response.status,
+              payload: await response.json(),
+            })),
+          );
+
+          assert.deepEqual(
+            results.map((result) => result.status).sort(),
+            [200, 201],
+          );
+
+          assert.equal(results.length, 2);
+
+          const firstResult = results[0];
+          const secondResult = results[1];
+
+          assert.ok(firstResult);
+          assert.ok(secondResult);
+
+          for (const result of results) {
+            assert.equal(result.payload.success, true);
+          }
+
+          assert.equal(
+            firstResult.payload.data.movement.id,
+            secondResult.payload.data.movement.id,
+          );
+          const movementCount = await prisma.stockMovement.count({
+            where: {
+              organizationId: organization.id,
+              idempotencyKey,
+            },
+          });
+
+          assert.equal(movementCount, 1);
+
+          const inventory = await prisma.inventoryItem.findUniqueOrThrow({
+            where: {
+              productId_organizationId: {
+                organizationId: organization.id,
+                productId: product.id,
+              },
+            },
+          });
+
+          assert.equal(inventory.onHand.toString(), "13");
+        },
+      );
 
       await t.test("MEMBER can read inventory", async () => {
         const response = await fetch(`${baseUrl}/api/v1/inventory`, {
@@ -525,6 +729,7 @@ test("Inventory production API authentication and authorization integration", as
                 "Content-Type": "application/json",
                 Cookie: cookie(tokens.owner),
                 ...organizationHeader,
+                "Idempotency-Key": `${uniqueId}-cross-organization`,
               },
               body: JSON.stringify({
                 ...adjustmentBody,
@@ -538,6 +743,49 @@ test("Inventory production API authentication and authorization integration", as
           assert.equal(response.status, 404);
           assert.equal(payload.success, false);
           assert.equal(payload.error.code, "PRODUCT_NOT_FOUND");
+        },
+      );
+
+      await t.test(
+        "allows the same idempotency key in a different organization",
+        async () => {
+          const idempotencyKey = `${uniqueId}-owner-adjustment`;
+
+          const response = await fetch(
+            `${baseUrl}/api/v1/inventory/adjustments`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Cookie: cookie(tokens.outsider),
+                "X-Organization-Id": outsiderOrganization.id,
+                Origin: new URL(env.FRONTEND_URL).origin,
+                "Idempotency-Key": idempotencyKey,
+              },
+              body: JSON.stringify({
+                productId: outsiderProduct.id,
+                type: "IN",
+                quantity: "1.0000",
+                reason: "Separate organization idempotency test",
+              }),
+            },
+          );
+
+          const payload = await response.json();
+
+          assert.equal(response.status, 201);
+          assert.equal(payload.success, true);
+          assert.equal(payload.data.product.id, outsiderProduct.id);
+          assert.equal(payload.data.movement.quantity, "1");
+
+          const movementCount = await prisma.stockMovement.count({
+            where: {
+              organizationId: outsiderOrganization.id,
+              idempotencyKey,
+            },
+          });
+
+          assert.equal(movementCount, 1);
         },
       );
 
@@ -563,6 +811,7 @@ test("Inventory production API authentication and authorization integration", as
             headers: {
               "Content-Type": "application/json",
               ...headersFor(tokens.owner),
+              "Idempotency-Key": `${uniqueId}-invalid-quantity`,
             },
             body: JSON.stringify({
               ...adjustmentBody,
