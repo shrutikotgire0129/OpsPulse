@@ -578,56 +578,165 @@ test("Order service PostgreSQL integration", async (t) => {
       );
     });
     await t.test(
-      "updates order status and enforces organization isolation",
+      "enforces the complete order lifecycle, timestamps, idempotency, and organization isolation",
       async () => {
         const order = await createValidatedOrder(firstContext, {
-          items: [
-            {
-              productId: primaryProductId,
-              quantity: "1.0000",
-            },
-          ],
+          items: [{ productId: primaryProductId, quantity: "1.0000" }],
         });
-
         createdOrderIds.push(order.id);
 
-        const updated = await updateOrderStatus(firstContext, order.id, {
-          status: "PROCESSING",
+        assert.equal(order.status, "PENDING");
+        assert.ok(order.placedAt instanceof Date);
+        assert.equal(order.fulfilledAt, null);
+        assert.equal(order.cancelledAt, null);
+
+        const repeated = await updateOrderStatus(firstContext, order.id, {
+          status: "PENDING",
         });
-
-        assert.equal(updated.id, order.id);
-        assert.equal(updated.organizationId, firstOrganizationId);
-        assert.equal(updated.status, "PROCESSING");
-        assert.ok(updated.updatedAt >= order.updatedAt);
-
-        const persisted = await prisma.order.findFirst({
-          where: {
-            id: order.id,
-            organizationId: firstOrganizationId,
-          },
-        });
-
-        assert.equal(persisted?.status, "PROCESSING");
+        assert.equal(repeated.status, "PENDING");
+        assert.equal(repeated.placedAt?.getTime(), order.placedAt?.getTime());
 
         await assert.rejects(
-          () =>
-            updateOrderStatus(secondContext, order.id, {
-              status: "DELIVERED",
-            }),
+          () => updateOrderStatus(firstContext, order.id, { status: "PROCESSING" }),
+          (error: unknown) =>
+            error instanceof ApiError &&
+            error.code === "ORDER_STATUS_TRANSITION_INVALID" &&
+            error.statusCode === 409,
+        );
+
+        await assert.rejects(
+          () => updateOrderStatus(firstContext, order.id, { status: "REFUNDED" }),
+          (error: unknown) =>
+            error instanceof ApiError &&
+            error.code === "ORDER_STATUS_TRANSITION_INVALID" &&
+            error.statusCode === 409,
+        );
+
+        const confirmed = await updateOrderStatus(firstContext, order.id, {
+          status: "CONFIRMED",
+        });
+        assert.equal(confirmed.status, "CONFIRMED");
+        assert.equal(confirmed.placedAt?.getTime(), order.placedAt?.getTime());
+
+        const processing = await updateOrderStatus(firstContext, order.id, {
+          status: "PROCESSING",
+        });
+        assert.equal(processing.status, "PROCESSING");
+
+        const shipped = await updateOrderStatus(firstContext, order.id, {
+          status: "SHIPPED",
+        });
+        assert.equal(shipped.status, "SHIPPED");
+        assert.equal(shipped.fulfilledAt, null);
+
+        const delivered = await updateOrderStatus(firstContext, order.id, {
+          status: "DELIVERED",
+        });
+        assert.equal(delivered.id, order.id);
+        assert.equal(delivered.organizationId, firstOrganizationId);
+        assert.equal(delivered.status, "DELIVERED");
+        assert.ok(delivered.fulfilledAt instanceof Date);
+        assert.equal(delivered.cancelledAt, null);
+        assert.equal(delivered.placedAt?.getTime(), order.placedAt?.getTime());
+
+        await assert.rejects(
+          () => updateOrderStatus(firstContext, order.id, { status: "CANCELLED" }),
+          (error: unknown) =>
+            error instanceof ApiError &&
+            error.code === "ORDER_STATUS_TRANSITION_INVALID" &&
+            error.statusCode === 409,
+        );
+
+        await assert.rejects(
+          () => updateOrderStatus(secondContext, order.id, { status: "DELIVERED" }),
           (error: unknown) =>
             error instanceof ApiError &&
             error.code === "ORDER_NOT_FOUND" &&
             error.statusCode === 404,
         );
 
-        const unchanged = await prisma.order.findFirst({
-          where: {
-            id: order.id,
-            organizationId: firstOrganizationId,
-          },
+        const cancellationOrder = await createValidatedOrder(firstContext, {
+          items: [{ productId: primaryProductId, quantity: "1.0000" }],
+        });
+        createdOrderIds.push(cancellationOrder.id);
+
+        const cancelled = await updateOrderStatus(
+          firstContext,
+          cancellationOrder.id,
+          { status: "CANCELLED" },
+        );
+        assert.equal(cancelled.status, "CANCELLED");
+        assert.ok(cancelled.cancelledAt instanceof Date);
+        assert.equal(cancelled.fulfilledAt, null);
+
+        await assert.rejects(
+          () => updateOrderStatus(firstContext, cancellationOrder.id, { status: "PENDING" }),
+          (error: unknown) =>
+            error instanceof ApiError &&
+            error.code === "ORDER_STATUS_TRANSITION_INVALID" &&
+            error.statusCode === 409,
+        );
+
+        const draftOrder = await createValidatedOrder(firstContext, {
+          items: [{ productId: primaryProductId, quantity: "1.0000" }],
+        });
+        createdOrderIds.push(draftOrder.id);
+
+        await prisma.order.update({
+          where: { id: draftOrder.id },
+          data: { status: "DRAFT", placedAt: null },
         });
 
-        assert.equal(unchanged?.status, "PROCESSING");
+        const placedDraft = await updateOrderStatus(firstContext, draftOrder.id, {
+          status: "PENDING",
+        });
+        assert.equal(placedDraft.status, "PENDING");
+        assert.ok(placedDraft.placedAt instanceof Date);
+
+        const concurrentOrder = await createValidatedOrder(firstContext, {
+          items: [{ productId: primaryProductId, quantity: "1.0000" }],
+        });
+        createdOrderIds.push(concurrentOrder.id);
+
+        const concurrentResults = await Promise.allSettled([
+          updateOrderStatus(firstContext, concurrentOrder.id, { status: "CONFIRMED" }),
+          updateOrderStatus(firstContext, concurrentOrder.id, { status: "CANCELLED" }),
+        ]);
+
+        const successfulUpdates = concurrentResults.filter(
+          (result) => result.status === "fulfilled",
+        );
+        const rejectedUpdates = concurrentResults.filter(
+          (result) => result.status === "rejected",
+        );
+
+        assert.equal(successfulUpdates.length, 1);
+        assert.equal(rejectedUpdates.length, 1);
+
+        const rejectedReason = rejectedUpdates[0];
+        assert.ok(rejectedReason?.status === "rejected");
+        assert.ok(
+          rejectedReason.reason instanceof ApiError &&
+            rejectedReason.reason.statusCode === 409 &&
+            [
+              "ORDER_STATUS_TRANSITION_INVALID",
+              "ORDER_STATUS_CONFLICT",
+            ].includes(rejectedReason.reason.code),
+        );
+
+        const concurrentPersisted = await prisma.order.findUnique({
+          where: { id: concurrentOrder.id },
+        });
+        const successfulStatus = successfulUpdates[0];
+
+        assert.ok(successfulStatus?.status === "fulfilled");
+        assert.equal(concurrentPersisted?.status, successfulStatus.value.status);
+
+        const persisted = await prisma.order.findUnique({
+          where: { id: order.id },
+        });
+        assert.equal(persisted?.status, "DELIVERED");
+        assert.ok(persisted?.fulfilledAt instanceof Date);
       },
     );
   } finally {

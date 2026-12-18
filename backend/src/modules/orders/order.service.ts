@@ -14,6 +14,17 @@ import type {
 
 const MAX_DECIMAL_AMOUNT = new Prisma.Decimal("1000000000000000");
 
+const allowedOrderStatusTransitions: Record<string, readonly string[]> = {
+  DRAFT: ["PENDING", "CANCELLED"],
+  PENDING: ["CONFIRMED", "CANCELLED"],
+  CONFIRMED: ["PROCESSING", "CANCELLED"],
+  PROCESSING: ["SHIPPED", "CANCELLED"],
+  SHIPPED: ["DELIVERED"],
+  DELIVERED: [],
+  CANCELLED: [],
+  REFUNDED: [],
+};
+
 function handleOrderDatabaseError(error: unknown): never {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === "P2002") {
@@ -210,9 +221,9 @@ export async function getOrder(context: OrderContext, orderId: string) {
 /**
  * Create an order using trusted database product/customer data.
  *
- * The client supplies product IDs, quantities, line discounts,
- * manual tax amounts, and shipping. It never supplies product
- * names, SKUs, unit prices, currency codes, or calculated totals.
+ * New orders begin in PENDING and receive their placement timestamp.
+ * The client never supplies product names, SKUs, unit prices,
+ * currency codes, or calculated totals.
  */
 export async function createOrder(
   context: OrderContext,
@@ -381,6 +392,8 @@ export async function createOrder(
       return tx.order.create({
         data: {
           orderNumber: createOrderNumber(),
+          status: "PENDING",
+          placedAt: new Date(),
           currencyCode: organization.currencyCode,
           subtotal,
           discountTotal,
@@ -435,9 +448,10 @@ export async function createOrder(
 }
 
 /**
- * Update an order status without allowing cross-organization access.
+ * Update an order status while enforcing its lifecycle.
  *
- * The organization constraint is included in the database update itself.
+ * The status comparison in updateMany provides optimistic concurrency
+ * protection: a request can only transition the status it originally read.
  */
 export async function updateOrderStatus(
   context: OrderContext,
@@ -446,18 +460,111 @@ export async function updateOrderStatus(
 ) {
   try {
     return await prisma.$transaction(async (tx) => {
-      const result = await tx.order.updateMany({
+      const currentOrder = await tx.order.findFirst({
         where: {
           id: orderId,
           organizationId: context.organizationId,
         },
+        select: {
+          status: true,
+        },
+      });
+
+      if (!currentOrder) {
+        throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
+      }
+
+      // Retrying the same successful request is an idempotent no-op.
+      if (currentOrder.status === input.status) {
+        const unchangedOrder = await tx.order.findFirst({
+          where: {
+            id: orderId,
+            organizationId: context.organizationId,
+          },
+          include: orderDetailsInclude,
+        });
+
+        if (!unchangedOrder) {
+          throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
+        }
+
+        return unchangedOrder;
+      }
+
+      const allowedTransitions =
+        allowedOrderStatusTransitions[currentOrder.status] ?? [];
+
+      if (!allowedTransitions.includes(input.status)) {
+        throw new ApiError(
+          409,
+          "ORDER_STATUS_TRANSITION_INVALID",
+          `An order cannot transition from ${currentOrder.status} to ${input.status}.`,
+          {
+            currentStatus: currentOrder.status,
+            requestedStatus: input.status,
+            allowedTransitions,
+          },
+        );
+      }
+
+      const now = new Date();
+
+      const result = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          organizationId: context.organizationId,
+          status: currentOrder.status,
+        },
         data: {
           status: input.status,
+          ...(input.status === "PENDING" ? { placedAt: now } : {}),
+          ...(input.status === "DELIVERED" ? { fulfilledAt: now } : {}),
+          ...(input.status === "CANCELLED" ? { cancelledAt: now } : {}),
         },
       });
 
       if (result.count === 0) {
-        throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
+        const latestOrder = await tx.order.findFirst({
+          where: {
+            id: orderId,
+            organizationId: context.organizationId,
+          },
+          select: {
+            status: true,
+          },
+        });
+
+        if (!latestOrder) {
+          throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
+        }
+
+        // Another request may have completed this exact transition.
+        if (latestOrder.status === input.status) {
+          const unchangedOrder = await tx.order.findFirst({
+            where: {
+              id: orderId,
+              organizationId: context.organizationId,
+            },
+            include: orderDetailsInclude,
+          });
+
+          if (!unchangedOrder) {
+            throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
+          }
+
+          return unchangedOrder;
+        }
+
+        throw new ApiError(
+          409,
+          "ORDER_STATUS_CONFLICT",
+          "The order status changed concurrently. Refresh the order and retry.",
+          {
+            expectedStatus: currentOrder.status,
+            actualStatus: latestOrder.status,
+            requestedStatus: input.status,
+          },
+        );
       }
 
       const updatedOrder = await tx.order.findFirst({
