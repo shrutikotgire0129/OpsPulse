@@ -20,9 +20,37 @@ import {
 } from "../src/modules/payments/payment.schema.js";
 
 import type { PaymentContext } from "../src/modules/payments/payment.types.js";
+import type {
+  RazorpayOrder,
+  RazorpayOrderInput,
+} from "../src/modules/payments/razorpay.client.js";
+import type { RazorpayOrderCreator } from "../src/modules/payments/razorpay-order.service.js";
+import { processVerifiedRazorpayWebhook } from "../src/modules/payments/razorpay-webhook.service.js";
 
+const fakeRazorpayClient: RazorpayOrderCreator = {
+  async createOrder(input: RazorpayOrderInput): Promise<RazorpayOrder> {
+    const amount = Number(input.amountMinor);
+
+    return {
+      id: `order_test_${randomUUID().replace(/-/g, "")}`,
+      entity: "order",
+      amount,
+      amount_paid: 0,
+      amount_due: amount,
+      currency: "INR",
+      receipt: input.receipt,
+      status: "created",
+      attempts: 0,
+      created_at: Math.floor(Date.now() / 1000),
+    };
+  },
+};
 function createValidatedPayment(context: PaymentContext, input: unknown) {
-  return createPayment(context, createPaymentSchema.parse(input));
+  return createPayment(
+    context,
+    createPaymentSchema.parse(input),
+    fakeRazorpayClient,
+  );
 }
 
 function createValidatedRefund(
@@ -145,6 +173,393 @@ test("Payment service PostgreSQL integration", async (t) => {
       });
     }
 
+    async function processPaymentEvent(input: {
+      eventId: string;
+      event: string;
+      orderReference: string;
+      providerPaymentId: string;
+      status: string;
+      amount?: number;
+    }) {
+      const rawBody = Buffer.from(
+        JSON.stringify({
+          event: input.event,
+          payload: {
+            payment: {
+              entity: {
+                id: input.providerPaymentId,
+                order_id: input.orderReference,
+                amount: input.amount ?? 5000,
+                currency: "INR",
+                status: input.status,
+              },
+            },
+          },
+        }),
+      );
+
+      return processVerifiedRazorpayWebhook({
+        eventId: input.eventId,
+        rawBody,
+      });
+    }
+    await t.test(
+      "processes captured payments idempotently and ignores out-of-order authorization",
+      async () => {
+        const order = await createTestOrder(
+          firstOrganizationId,
+          "100.0000",
+          "webhook-capture",
+        );
+
+        const payment = await createValidatedPayment(
+          firstContext,
+          paymentInput(
+            order.id,
+            "50.00",
+            `webhook-capture-${uniqueId}`,
+          ),
+        );
+
+        assert.equal(payment.status, "PENDING");
+        assert.ok(payment.providerOrderReference);
+
+        const eventInput = {
+          eventId: `capture-${uniqueId}`,
+          event: "payment.captured",
+          orderReference: payment.providerOrderReference,
+          providerPaymentId: `pay_capture_${uniqueId}`,
+          status: "captured",
+        };
+
+        const firstResult = await processPaymentEvent(eventInput);
+        assert.equal(firstResult.status, "processed");
+
+        const capturedPayment = await prisma.payment.findUniqueOrThrow({
+          where: { id: payment.id },
+        });
+
+        assert.equal(capturedPayment.status, "SUCCEEDED");
+        assert.equal(
+          capturedPayment.providerReference,
+          eventInput.providerPaymentId,
+        );
+        assert.ok(capturedPayment.paidAt);
+
+        const duplicateResult = await processPaymentEvent(eventInput);
+        assert.equal(duplicateResult.status, "duplicate");
+
+        const oldAuthorizationResult = await processPaymentEvent({
+          ...eventInput,
+          eventId: `authorization-after-capture-${uniqueId}`,
+          event: "payment.authorized",
+          status: "authorized",
+        });
+
+        assert.equal(oldAuthorizationResult.status, "processed");
+
+        const oldFailureResult = await processPaymentEvent({
+          ...eventInput,
+          eventId: `failure-after-capture-${uniqueId}`,
+          event: "payment.failed",
+          status: "failed",
+        });
+
+        assert.equal(oldFailureResult.status, "processed");
+
+        const finalPayment = await prisma.payment.findUniqueOrThrow({
+          where: { id: payment.id },
+        });
+
+        assert.equal(finalPayment.status, "SUCCEEDED");
+        assert.equal(
+          finalPayment.paidAt?.getTime(),
+          capturedPayment.paidAt?.getTime(),
+        );
+        assert.equal(finalPayment.failedAt, null);
+        assert.equal(
+          finalPayment.providerReference,
+          eventInput.providerPaymentId,
+        );
+
+        const events = await prisma.paymentProviderEvent.findMany({
+          where: {
+            organizationId: firstOrganizationId,
+            paymentId: payment.id,
+          },
+        });
+
+        assert.equal(events.length, 3);
+        assert.ok(events.every((event) => event.processedAt));
+      },
+    );
+    await t.test(
+      "marks a pending payment failed after a verified provider failure",
+      async () => {
+        const order = await createTestOrder(
+          firstOrganizationId,
+          "100.0000",
+          "webhook-failed",
+        );
+
+        const payment = await createValidatedPayment(
+          firstContext,
+          paymentInput(
+            order.id,
+            "50.00",
+            `webhook-failed-${uniqueId}`,
+          ),
+        );
+
+        const result = await processPaymentEvent({
+          eventId: `failed-${uniqueId}`,
+          event: "payment.failed",
+          orderReference: payment.providerOrderReference!,
+          providerPaymentId: `pay_failed_${uniqueId}`,
+          status: "failed",
+        });
+
+        assert.equal(result.status, "processed");
+
+        const failedPayment = await prisma.payment.findUniqueOrThrow({
+          where: { id: payment.id },
+        });
+
+        assert.equal(failedPayment.status, "FAILED");
+        assert.equal(
+          failedPayment.providerReference,
+          `pay_failed_${uniqueId}`,
+        );
+        assert.ok(failedPayment.failedAt);
+        assert.equal(
+          failedPayment.failureReason,
+          "Payment failed at the provider.",
+        );
+      },
+    );
+
+    await t.test(
+      "rejects a captured payment event with a mismatched amount",
+      async () => {
+        const order = await createTestOrder(
+          firstOrganizationId,
+          "100.0000",
+          "webhook-amount-mismatch",
+        );
+
+        const payment = await createValidatedPayment(
+          firstContext,
+          paymentInput(
+            order.id,
+            "50.00",
+            `webhook-amount-mismatch-${uniqueId}`,
+          ),
+        );
+
+        const eventId = `amount-mismatch-${uniqueId}`;
+
+        const result = await processPaymentEvent({
+          eventId,
+          event: "payment.captured",
+          orderReference: payment.providerOrderReference!,
+          providerPaymentId: `pay_mismatch_${uniqueId}`,
+          status: "captured",
+          amount: 4999,
+        });
+
+        assert.equal(result.status, "rejected");
+
+        const unchangedPayment = await prisma.payment.findUniqueOrThrow({
+          where: { id: payment.id },
+        });
+
+        assert.equal(unchangedPayment.status, "PENDING");
+        assert.equal(unchangedPayment.providerReference, null);
+        assert.equal(unchangedPayment.paidAt, null);
+
+        const providerEvent = await prisma.paymentProviderEvent.findUniqueOrThrow({
+          where: {
+            provider_eventId: {
+              provider: "razorpay",
+              eventId,
+            },
+          },
+        });
+
+        assert.equal(
+          providerEvent.processingError,
+          "PAYMENT_DETAILS_MISMATCH",
+        );
+        assert.equal(providerEvent.processedAt, null);
+      },
+    );
+    await t.test(
+      "records unmatched provider events without modifying any payment",
+      async () => {
+        const order = await createTestOrder(
+          firstOrganizationId,
+          "100.0000",
+          "webhook-unmatched",
+        );
+
+        const payment = await createValidatedPayment(
+          firstContext,
+          paymentInput(
+            order.id,
+            "50.00",
+            `webhook-unmatched-${uniqueId}`,
+          ),
+        );
+
+        const eventId = `unmatched-${uniqueId}`;
+
+        const result = await processPaymentEvent({
+          eventId,
+          event: "payment.captured",
+          orderReference: `order_missing_${uniqueId}`,
+          providerPaymentId: `pay_missing_${uniqueId}`,
+          status: "captured",
+        });
+
+        assert.equal(result.status, "unmatched");
+
+        const unchangedPayment = await prisma.payment.findUniqueOrThrow({
+          where: { id: payment.id },
+        });
+
+        assert.equal(unchangedPayment.status, "PENDING");
+        assert.equal(unchangedPayment.providerReference, null);
+        assert.equal(unchangedPayment.paidAt, null);
+
+        const providerEvent = await prisma.paymentProviderEvent.findUniqueOrThrow({
+          where: {
+            provider_eventId: {
+              provider: "razorpay",
+              eventId,
+            },
+          },
+        });
+
+        assert.equal(providerEvent.organizationId, null);
+        assert.equal(providerEvent.paymentId, null);
+        assert.equal(providerEvent.processingError, "PAYMENT_NOT_FOUND");
+        assert.equal(providerEvent.processedAt, null);
+      },
+    );
+    await t.test(
+      "processes concurrent duplicate webhook deliveries exactly once",
+      async () => {
+        const order = await createTestOrder(
+          firstOrganizationId,
+          "100.0000",
+          "webhook-concurrent",
+        );
+
+        const payment = await createValidatedPayment(
+          firstContext,
+          paymentInput(
+            order.id,
+            "50.00",
+            `webhook-concurrent-${uniqueId}`,
+          ),
+        );
+
+        const eventId = `concurrent-webhook-${uniqueId}`;
+        const providerPaymentId = `pay_concurrent_${uniqueId}`;
+
+        const results = await Promise.all([
+          processPaymentEvent({
+            eventId,
+            event: "payment.captured",
+            orderReference: payment.providerOrderReference!,
+            providerPaymentId,
+            status: "captured",
+          }),
+          processPaymentEvent({
+            eventId,
+            event: "payment.captured",
+            orderReference: payment.providerOrderReference!,
+            providerPaymentId,
+            status: "captured",
+          }),
+        ]);
+
+        assert.deepEqual(
+          results.map((result) => result.status).sort(),
+          ["duplicate", "processed"],
+        );
+
+        const updatedPayment = await prisma.payment.findUniqueOrThrow({
+          where: { id: payment.id },
+        });
+
+        assert.equal(updatedPayment.status, "SUCCEEDED");
+        assert.equal(updatedPayment.providerReference, providerPaymentId);
+
+        const eventCount = await prisma.paymentProviderEvent.count({
+          where: {
+            provider: "razorpay",
+            eventId,
+          },
+        });
+
+        assert.equal(eventCount, 1);
+      },
+    );
+    await t.test(
+      "preserves refunded payment states when a captured webhook arrives",
+      async () => {
+        const cases = [
+          { status: "REFUNDED" as const, refundedAmount: "50" },
+          { status: "PARTIALLY_REFUNDED" as const, refundedAmount: "20" },
+        ];
+
+        for (const [index, testCase] of cases.entries()) {
+          const order = await createTestOrder(
+            firstOrganizationId,
+            "100.0000",
+            `webhook-refund-state-${index}`,
+          );
+
+          const payment = await createSuccessfulPayment(
+            firstContext,
+            order.id,
+            "50.00",
+            `webhook-refund-state-${index}`,
+          );
+
+          await prisma.payment.update({
+            where: { id: payment.id },
+            data: {
+              status: testCase.status,
+              refundedAmount: testCase.refundedAmount,
+            },
+          });
+
+          const providerPaymentId = `pay_refund_state_${index}_${uniqueId}`;
+
+          const result = await processPaymentEvent({
+            eventId: `refund-state-webhook-${index}-${uniqueId}`,
+            event: "payment.captured",
+            orderReference: payment.providerOrderReference!,
+            providerPaymentId,
+            status: "captured",
+          });
+
+          assert.equal(result.status, "processed");
+
+          const updatedPayment = await prisma.payment.findUniqueOrThrow({
+            where: { id: payment.id },
+          });
+
+          assert.equal(updatedPayment.status, testCase.status);
+          assert.equal(
+            updatedPayment.refundedAmount.toString(),
+            testCase.refundedAmount,
+          );
+        }
+      },
+    );
     await t.test(
       "creates a pending payment using the order currency",
       async () => {
@@ -165,6 +580,9 @@ test("Payment service PostgreSQL integration", async (t) => {
         assert.equal(payment.currencyCode, "INR");
         assert.equal(payment.status, "PENDING");
         assert.equal(payment.provider, "razorpay");
+        assert.equal(payment.providerOrderStatus, "CREATED");
+        assert.ok(payment.providerOrderReference);
+        assert.match(payment.providerOrderReference, /^order_test_/);
         assert.equal(payment.method, "UPI");
         assert.ok(payment.expiresAt);
         assert.equal(payment.paidAt, null);
@@ -207,7 +625,7 @@ test("Payment service PostgreSQL integration", async (t) => {
           () =>
             createValidatedPayment(
               firstContext,
-              paymentInput(order.id, "0.0001", `partial-c-${uniqueId}`),
+              paymentInput(order.id, "0.01", `partial-c-${uniqueId}`),
             ),
           (error: unknown) =>
             error instanceof ApiError &&
@@ -299,6 +717,74 @@ test("Payment service PostgreSQL integration", async (t) => {
       },
     );
 
+    await t.test(
+      "does not retry provider order creation after an ambiguous failure",
+      async () => {
+        const order = await createTestOrder(
+          firstOrganizationId,
+          "100.0000",
+          "provider-unknown",
+        );
+
+        const input = paymentInput(
+          order.id,
+          "35.0000",
+          `provider-unknown-${uniqueId}`,
+        );
+
+        let providerCalls = 0;
+
+        const failingClient: RazorpayOrderCreator = {
+          async createOrder(): Promise<RazorpayOrder> {
+            providerCalls += 1;
+            throw new Error("Simulated network interruption");
+          },
+        };
+
+        const createWithFailingProvider = () =>
+          createPayment(
+            firstContext,
+            createPaymentSchema.parse(input),
+            failingClient,
+          );
+
+        await assert.rejects(
+          () => createWithFailingProvider(),
+          (error: unknown) =>
+            error instanceof ApiError &&
+            error.code === "PAYMENT_PROVIDER_OUTCOME_UNKNOWN" &&
+            error.statusCode === 503,
+        );
+
+        const persistedPayment = await prisma.payment.findFirst({
+          where: {
+            organizationId: firstOrganizationId,
+            idempotencyKey: input.idempotencyKey,
+          },
+          select: {
+            status: true,
+            providerOrderStatus: true,
+            providerOrderReference: true,
+          },
+        });
+
+        assert.ok(persistedPayment);
+        assert.equal(persistedPayment.status, "PENDING");
+        assert.equal(persistedPayment.providerOrderStatus, "UNKNOWN");
+        assert.equal(persistedPayment.providerOrderReference, null);
+        assert.equal(providerCalls, 1);
+
+        await assert.rejects(
+          () => createWithFailingProvider(),
+          (error: unknown) =>
+            error instanceof ApiError &&
+            error.code === "PAYMENT_PROVIDER_OUTCOME_UNKNOWN" &&
+            error.statusCode === 503,
+        );
+
+        assert.equal(providerCalls, 1);
+      },
+    );
     await t.test(
       "rejects reuse of an idempotency key with different payment data",
       async () => {

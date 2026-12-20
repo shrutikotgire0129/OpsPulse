@@ -4,6 +4,8 @@ import { Prisma } from "../../generated/prisma/client.js";
 
 import { ApiError } from "../../lib/http/api-error.js";
 import { prisma } from "../../lib/prisma.js";
+import { inrToPaise } from "./razorpay.money.js";
+import { ensureRazorpayOrder, type RazorpayOrderCreator } from "./razorpay-order.service.js";
 
 import type {
   CreatePaymentInput,
@@ -198,6 +200,7 @@ async function findExistingIdempotentPayment(
 export async function createPayment(
   context: PaymentContext,
   input: CreatePaymentInput,
+  providerClient?: RazorpayOrderCreator,
 ) {
   try {
     if (!SUPPORTED_PAYMENT_PROVIDERS.has(input.provider)) {
@@ -222,10 +225,18 @@ export async function createPayment(
     );
 
     if (existing) {
-      return existing;
+      await ensureRazorpayOrder(
+        context.organizationId,
+        existing.id,
+        providerClient,
+      );
+
+      return getPayment(context, existing.id);
     }
 
-    return await prisma.$transaction(async (tx) => {
+    // Reserve the payment inside the database transaction.
+    // The external provider request must happen only after commit.
+    const payment = await prisma.$transaction(async (tx) => {
       /*
        * Serialize all payment reservations for this order.
        *
@@ -302,6 +313,27 @@ export async function createPayment(
           "ORDER_NOT_PAYABLE",
           "Payments cannot be created for draft, cancelled, or refunded orders.",
         );
+      }
+
+      if (input.provider === "razorpay") {
+        if (order.currencyCode !== "INR") {
+          throw new ApiError(
+            422,
+            "RAZORPAY_CURRENCY_NOT_SUPPORTED",
+            "Razorpay payments are currently restricted to INR.",
+            { currencyCode: order.currencyCode },
+          );
+        }
+
+        try {
+          inrToPaise(amount.toString());
+        } catch {
+          throw new ApiError(
+            422,
+            "INVALID_RAZORPAY_AMOUNT",
+            "Razorpay requires a positive INR amount with at most two decimal places.",
+          );
+        }
       }
 
       const now = new Date();
@@ -406,6 +438,15 @@ export async function createPayment(
         include: paymentDetailsInclude,
       });
     });
+
+    // The reservation is committed. Now create or reuse the provider order.
+    await ensureRazorpayOrder(
+      context.organizationId,
+      payment.id,
+      providerClient,
+    );
+
+    return getPayment(context, payment.id);
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -419,17 +460,19 @@ export async function createPayment(
       );
 
       if (existing) {
-        return existing;
+        await ensureRazorpayOrder(
+          context.organizationId,
+          existing.id,
+          providerClient,
+        );
+
+        return getPayment(context, existing.id);
       }
     }
 
     handlePaymentDatabaseError(error);
   }
 }
-
-/**
- * Lists payments belonging only to the authenticated organization.
- */
 export async function listPayments(
   context: PaymentContext,
   query: ListPaymentsQuery,

@@ -21,6 +21,7 @@ import { healthRouter } from "./modules/health/health.routes.js";
 import { inventoryRouter } from "./modules/inventory/inventory.routes.js";
 import { orderRouter } from "./modules/orders/order.routes.js";
 import { paymentRouter } from "./modules/payments/payment.routes.js";
+import { razorpayWebhookRouter } from "./modules/payments/razorpay-webhook.routes.js";
 import { productRouter } from "./modules/products/product.routes.js";
 import { reportsRouter } from "./modules/reports/reports.routes.js";
 
@@ -41,6 +42,9 @@ app.use(
     credentials: true,
   }),
 );
+
+// Public Razorpay webhook: preserve the original raw request body.
+app.use("/api/v1/webhooks/razorpay", razorpayWebhookRouter);
 
 // Request parsing
 app.use(express.json({ limit: "1mb" }));

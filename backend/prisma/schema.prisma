@@ -72,9 +72,9 @@ model User {
   passwordHash String?
   status       UserStatus @default(ACTIVE)
 
-  memberships Membership[]
-  sessions    Session[]
-  invitations Invitation[] @relation("InvitationCreator")
+  memberships    Membership[]
+  sessions       Session[]
+  invitations    Invitation[]    @relation("InvitationCreator")
   stockMovements StockMovement[]
 
   createdAt DateTime @default(now())
@@ -224,7 +224,7 @@ model Product {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  orderItems OrderItem[]
+  orderItems    OrderItem[]
   inventoryItem InventoryItem?
 
   @@unique([id, organizationId])
@@ -311,6 +311,14 @@ enum OrderStatus {
   DELIVERED
   CANCELLED
   REFUNDED
+}
+
+enum ProviderOrderStatus {
+  NOT_STARTED
+  CREATING
+  CREATED
+  UNKNOWN
+  FAILED
 }
 
 enum PaymentStatus {
@@ -436,8 +444,11 @@ model Payment {
   status PaymentStatus @default(PENDING)
   method PaymentMethod @default(OTHER)
 
-  provider          String? @db.VarChar(100)
-  providerReference String? @db.VarChar(255)
+  provider                 String?             @db.VarChar(100)
+  providerOrderReference   String?             @db.VarChar(255)
+  providerOrderStatus      ProviderOrderStatus @default(NOT_STARTED)
+  providerOrderAttemptedAt DateTime?
+  providerReference        String?             @db.VarChar(255)
 
   idempotencyKey     String? @db.VarChar(255)
   requestFingerprint String? @db.VarChar(64)
@@ -464,6 +475,7 @@ model Payment {
   @@unique([id, organizationId])
   @@unique([organizationId, idempotencyKey])
   @@unique([organizationId, provider, providerReference])
+  @@unique([provider, providerOrderReference])
   @@index([organizationId, status, createdAt])
   @@index([organizationId, orderId])
   @@index([organizationId, paidAt])
@@ -482,7 +494,7 @@ model PaymentRefund {
   provider          String? @db.VarChar(100)
   providerReference String? @db.VarChar(255)
 
-  idempotencyKey String @db.VarChar(255)
+  idempotencyKey     String  @db.VarChar(255)
   requestFingerprint String? @db.VarChar(64)
 
   reason        String?   @db.Text
@@ -502,13 +514,19 @@ model PaymentRefund {
 }
 
 model PaymentProviderEvent {
-  id             String @id @default(cuid())
-  organizationId String
-  paymentId      String
+  id             String  @id @default(cuid())
+  organizationId String?
+  paymentId      String?
 
   provider  String @db.VarChar(100)
   eventId   String @db.VarChar(255)
   eventType String @db.VarChar(150)
+
+  providerOrderReference   String? @db.VarChar(255)
+  providerPaymentReference String? @db.VarChar(255)
+  providerRefundReference  String? @db.VarChar(255)
+  amountMinor              BigInt?
+  currencyCode             String? @db.Char(3)
 
   payloadHash String @db.VarChar(64)
 
@@ -516,19 +534,18 @@ model PaymentProviderEvent {
   processedAt         DateTime?
   processingError     String?   @db.Text
 
-  payment Payment @relation(fields: [paymentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  payment Payment? @relation(fields: [paymentId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([organizationId, provider, eventId])
+  @@unique([provider, eventId])
   @@index([organizationId, paymentId, createdAt])
   @@index([organizationId, processedAt])
+  @@index([provider, providerOrderReference])
+  @@index([provider, providerPaymentReference])
+  @@index([provider, providerRefundReference])
 }
-
-// --------------------------------------------------
-// INVENTORY MANAGEMENT
-// --------------------------------------------------
 
 model InventoryItem {
   id             String @id @default(cuid())
@@ -559,7 +576,7 @@ model StockMovement {
   inventoryItemId String
 
   type     StockMovementType
-  quantity Decimal @db.Decimal(19, 4)
+  quantity Decimal           @db.Decimal(19, 4)
 
   reason        String  @db.VarChar(150)
   referenceType String? @db.VarChar(50)
@@ -569,7 +586,7 @@ model StockMovement {
   createdById String?
 
   // Idempotency
-  idempotencyKey    String? @db.VarChar(255)
+  idempotencyKey     String? @db.VarChar(255)
   requestFingerprint String? @db.VarChar(64)
 
   // Original balance snapshot after this movement
