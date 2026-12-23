@@ -1,4 +1,4 @@
-import type { z } from "zod";
+﻿import type { z } from "zod";
 
 import type {
   createOrderSchema,
@@ -24,4 +24,5 @@ export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
  */
 export interface OrderContext {
   organizationId: string;
+  userId: string;
 }

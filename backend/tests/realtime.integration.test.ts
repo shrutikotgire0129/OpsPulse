@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -17,6 +17,7 @@ import {
   closeSocketServer,
   initializeSocketServer,
   publishOrganizationEvent,
+  publishUserNotificationEvent,
 } from "../src/sockets/index.js";
 
 const CONNECTION_TIMEOUT_MS = 5_000;
@@ -361,6 +362,103 @@ test("Real-time Socket.IO integration", async (t) => {
       },
     );
 
+    await t.test(
+      "delivers notification events only to the intended recipient",
+      async () => {
+        const recipientToken = generateSessionToken();
+        let recipientUserId: string | null = null;
+        let recipientSocket: Socket | null = null;
+
+        try {
+          const recipient = await prisma.user.create({
+            data: {
+              name: "Realtime Notification Recipient",
+              email: `notification-recipient-${uniqueId}@example.com`,
+              status: "ACTIVE",
+            },
+            select: { id: true },
+          });
+
+          recipientUserId = recipient.id;
+
+          await prisma.membership.create({
+            data: {
+              userId: recipientUserId,
+              organizationId: organizationA.id,
+              role: "MEMBER",
+            },
+          });
+
+          await prisma.session.create({
+            data: {
+              userId: recipientUserId,
+              tokenHash: hashSessionToken(recipientToken),
+              expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+            },
+          });
+
+          recipientSocket = await connectSocket(
+            baseUrl,
+            recipientToken,
+            organizationA.id,
+          );
+          sockets.push(recipientSocket);
+
+          const socketA = sockets[0];
+          const socketB = sockets[1];
+
+          assert.ok(socketA?.connected);
+          assert.ok(socketB?.connected);
+          assert.ok(recipientSocket.connected);
+
+          let originalUserEventCount = 0;
+          let otherOrganizationEventCount = 0;
+
+          socketA.on("notification:new", () => originalUserEventCount++);
+          socketA.on("notification:read", () => originalUserEventCount++);
+          socketB.on("notification:new", () => otherOrganizationEventCount++);
+          socketB.on("notification:read", () => otherOrganizationEventCount++);
+
+          for (const event of ["notification:new", "notification:read"] as const) {
+            const received = new Promise<Record<string, unknown>>((resolve) => {
+              recipientSocket!.once(event, resolve);
+            });
+
+            const published = await publishUserNotificationEvent(
+              organizationA.id,
+              recipientUserId,
+              event,
+              { notificationId: "test-notification-123" },
+            );
+
+            assert.equal(published, true);
+            assert.deepEqual(
+              await withTimeout(received, `Recipient did not receive ${event}.`),
+              { notificationId: "test-notification-123" },
+            );
+          }
+
+          await new Promise((resolve) => setTimeout(resolve, 150));
+
+          assert.equal(originalUserEventCount, 0);
+          assert.equal(otherOrganizationEventCount, 0);
+        } finally {
+          recipientSocket?.disconnect();
+
+          if (recipientUserId) {
+            await prisma.session.deleteMany({
+              where: { userId: recipientUserId },
+            });
+            await prisma.membership.deleteMany({
+              where: { userId: recipientUserId },
+            });
+            await prisma.user.deleteMany({
+              where: { id: recipientUserId },
+            });
+          }
+        }
+      },
+    );
     await t.test("disconnects a socket when its session expires", async () => {
       const expiryToken = generateSessionToken();
 

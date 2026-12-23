@@ -228,89 +228,100 @@ test("Organization settings, member management and invitations API integration",
     };
 
     await withServer(app, async (baseUrl) => {
-      await t.test("requires authentication and organization context", async () => {
-        const unauthenticated = await fetch(
-          `${baseUrl}/api/v1/organizations/current`,
-          { headers: jsonHeaders(undefined, organization.id) },
-        );
+      await t.test(
+        "requires authentication and organization context",
+        async () => {
+          const unauthenticated = await fetch(
+            `${baseUrl}/api/v1/organizations/current`,
+            { headers: jsonHeaders(undefined, organization.id) },
+          );
 
-        assert.equal(unauthenticated.status, 401);
+          assert.equal(unauthenticated.status, 401);
 
-        const missingContext = await fetch(
-          `${baseUrl}/api/v1/organizations/current`,
-          { headers: jsonHeaders(tokens.owner) },
-        );
+          const missingContext = await fetch(
+            `${baseUrl}/api/v1/organizations/current`,
+            { headers: jsonHeaders(tokens.owner) },
+          );
 
-        assert.equal(missingContext.status, 401);
-        const missingPayload = await missingContext.json();
-        assert.equal(
-          missingPayload.error.code,
-          "ORGANIZATION_CONTEXT_REQUIRED",
-        );
-      });
+          assert.equal(missingContext.status, 401);
+          const missingPayload = await missingContext.json();
+          assert.equal(
+            missingPayload.error.code,
+            "ORGANIZATION_CONTEXT_REQUIRED",
+          );
+        },
+      );
 
-      await t.test("OWNER reads and updates organization settings", async () => {
-        const read = await fetch(
-          `${baseUrl}/api/v1/organizations/current`,
-          { headers: organizationHeaders(tokens.owner) },
-        );
-
-        assert.equal(read.status, 200);
-
-        const readPayload = await read.json();
-        assert.equal(readPayload.data.id, organization.id);
-        assert.equal(readPayload.data.name, "Organization API Test");
-
-        const update = await fetch(
-          `${baseUrl}/api/v1/organizations/current`,
-          {
-            method: "PATCH",
+      await t.test(
+        "OWNER reads and updates organization settings",
+        async () => {
+          const read = await fetch(`${baseUrl}/api/v1/organizations/current`, {
             headers: organizationHeaders(tokens.owner),
-            body: JSON.stringify({
-              name: "Updated Organization API Test",
-              currencyCode: "usd",
-              timezone: "Asia/Kolkata",
-            }),
-          },
-        );
+          });
 
-        assert.equal(update.status, 200);
+          assert.equal(read.status, 200);
 
-        const updatePayload = await update.json();
-        assert.equal(updatePayload.data.name, "Updated Organization API Test");
-        assert.equal(updatePayload.data.currencyCode, "USD");
-        assert.equal(updatePayload.data.timezone, "Asia/Kolkata");
-        assert.equal(updatePayload.data.slug, `organization-api-${uniqueId}`);
-      });
+          const readPayload = await read.json();
+          assert.equal(readPayload.data.id, organization.id);
+          assert.equal(readPayload.data.name, "Organization API Test");
 
-      await t.test("rejects invalid and protected organization fields", async () => {
-        for (const body of [
-          {},
-          { currencyCode: "US" },
-          { timezone: "Invalid/Timezone" },
-          { slug: "changed-slug" },
-          { status: "SUSPENDED" },
-        ]) {
-          const response = await fetch(
+          const update = await fetch(
             `${baseUrl}/api/v1/organizations/current`,
             {
               method: "PATCH",
               headers: organizationHeaders(tokens.owner),
-              body: JSON.stringify(body),
+              body: JSON.stringify({
+                name: "Updated Organization API Test",
+                currencyCode: "usd",
+                timezone: "Asia/Kolkata",
+              }),
             },
           );
 
-          assert.equal(response.status, 400, JSON.stringify(body));
-        }
+          assert.equal(update.status, 200);
 
-        const stored = await prisma.organization.findUniqueOrThrow({
-          where: { id: organization.id },
-          select: { slug: true, status: true },
-        });
+          const updatePayload = await update.json();
+          assert.equal(
+            updatePayload.data.name,
+            "Updated Organization API Test",
+          );
+          assert.equal(updatePayload.data.currencyCode, "USD");
+          assert.equal(updatePayload.data.timezone, "Asia/Kolkata");
+          assert.equal(updatePayload.data.slug, `organization-api-${uniqueId}`);
+        },
+      );
 
-        assert.equal(stored.slug, `organization-api-${uniqueId}`);
-        assert.equal(stored.status, "ACTIVE");
-      });
+      await t.test(
+        "rejects invalid and protected organization fields",
+        async () => {
+          for (const body of [
+            {},
+            { currencyCode: "US" },
+            { timezone: "Invalid/Timezone" },
+            { slug: "changed-slug" },
+            { status: "SUSPENDED" },
+          ]) {
+            const response = await fetch(
+              `${baseUrl}/api/v1/organizations/current`,
+              {
+                method: "PATCH",
+                headers: organizationHeaders(tokens.owner),
+                body: JSON.stringify(body),
+              },
+            );
+
+            assert.equal(response.status, 400, JSON.stringify(body));
+          }
+
+          const stored = await prisma.organization.findUniqueOrThrow({
+            where: { id: organization.id },
+            select: { slug: true, status: true },
+          });
+
+          assert.equal(stored.slug, `organization-api-${uniqueId}`);
+          assert.equal(stored.status, "ACTIVE");
+        },
+      );
 
       await t.test("ADMIN can manage settings and list members", async () => {
         const settings = await fetch(
@@ -320,10 +331,9 @@ test("Organization settings, member management and invitations API integration",
 
         assert.equal(settings.status, 200);
 
-        const members = await fetch(
-          `${baseUrl}/api/v1/organizations/members`,
-          { headers: organizationHeaders(tokens.admin) },
-        );
+        const members = await fetch(`${baseUrl}/api/v1/organizations/members`, {
+          headers: organizationHeaders(tokens.admin),
+        });
 
         assert.equal(members.status, 200);
 
@@ -331,21 +341,24 @@ test("Organization settings, member management and invitations API integration",
         assert.equal(payload.data.length, 3);
       });
 
-      await t.test("non-admin members cannot access management endpoints", async () => {
-        const settings = await fetch(
-          `${baseUrl}/api/v1/organizations/current`,
-          { headers: organizationHeaders(tokens.member) },
-        );
+      await t.test(
+        "non-admin members cannot access management endpoints",
+        async () => {
+          const settings = await fetch(
+            `${baseUrl}/api/v1/organizations/current`,
+            { headers: organizationHeaders(tokens.member) },
+          );
 
-        assert.equal(settings.status, 403);
+          assert.equal(settings.status, 403);
 
-        const members = await fetch(
-          `${baseUrl}/api/v1/organizations/members`,
-          { headers: organizationHeaders(tokens.member) },
-        );
+          const members = await fetch(
+            `${baseUrl}/api/v1/organizations/members`,
+            { headers: organizationHeaders(tokens.member) },
+          );
 
-        assert.equal(members.status, 403);
-      });
+          assert.equal(members.status, 403);
+        },
+      );
 
       await t.test("ADMIN cannot promote a member to OWNER", async () => {
         const response = await fetch(
@@ -385,17 +398,19 @@ test("Organization settings, member management and invitations API integration",
 
       await t.test("prevents removal of the final OWNER", async () => {
         const response = await fetch(
-          `${baseUrl}/api/v1/organizations/members/${(
-            await prisma.membership.findUniqueOrThrow({
-              where: {
-                userId_organizationId: {
-                  userId: owner.id,
-                  organizationId: singleOwnerOrganization.id,
+          `${baseUrl}/api/v1/organizations/members/${
+            (
+              await prisma.membership.findUniqueOrThrow({
+                where: {
+                  userId_organizationId: {
+                    userId: owner.id,
+                    organizationId: singleOwnerOrganization.id,
+                  },
                 },
-              },
-              select: { id: true },
-            })
-          ).id}`,
+                select: { id: true },
+              })
+            ).id
+          }`,
           {
             method: "DELETE",
             headers: singleOwnerContextHeaders,
@@ -408,43 +423,46 @@ test("Organization settings, member management and invitations API integration",
         assert.equal(payload.error.code, "LAST_OWNER_REQUIRED");
       });
 
-      await t.test("OWNER can update and remove an ordinary membership", async () => {
-        const update = await fetch(
-          `${baseUrl}/api/v1/organizations/members/${memberMembership.id}`,
-          {
-            method: "PATCH",
-            headers: organizationHeaders(tokens.owner),
-            body: JSON.stringify({ role: "ANALYST" }),
-          },
-        );
+      await t.test(
+        "OWNER can update and remove an ordinary membership",
+        async () => {
+          const update = await fetch(
+            `${baseUrl}/api/v1/organizations/members/${memberMembership.id}`,
+            {
+              method: "PATCH",
+              headers: organizationHeaders(tokens.owner),
+              body: JSON.stringify({ role: "ANALYST" }),
+            },
+          );
 
-        assert.equal(update.status, 200);
+          assert.equal(update.status, 200);
 
-        const updatedPayload = await update.json();
-        assert.equal(updatedPayload.data.role, "ANALYST");
+          const updatedPayload = await update.json();
+          assert.equal(updatedPayload.data.role, "ANALYST");
 
-        const remove = await fetch(
-          `${baseUrl}/api/v1/organizations/members/${memberMembership.id}`,
-          {
-            method: "DELETE",
-            headers: organizationHeaders(tokens.owner),
-          },
-        );
+          const remove = await fetch(
+            `${baseUrl}/api/v1/organizations/members/${memberMembership.id}`,
+            {
+              method: "DELETE",
+              headers: organizationHeaders(tokens.owner),
+            },
+          );
 
-        assert.equal(remove.status, 200);
+          assert.equal(remove.status, 200);
 
-        const removed = await prisma.membership.findUnique({
-          where: { id: memberMembership.id },
-        });
+          const removed = await prisma.membership.findUnique({
+            where: { id: memberMembership.id },
+          });
 
-        assert.equal(removed, null);
+          assert.equal(removed, null);
 
-        const globalUser = await prisma.user.findUnique({
-          where: { id: member.id },
-        });
+          const globalUser = await prisma.user.findUnique({
+            where: { id: member.id },
+          });
 
-        assert.ok(globalUser);
-      });
+          assert.ok(globalUser);
+        },
+      );
 
       await t.test("organization isolation rejects an outsider", async () => {
         const response = await fetch(
@@ -460,61 +478,70 @@ test("Organization settings, member management and invitations API integration",
 
       let existingInvitation: { id: string; token: string } | undefined;
 
-      await t.test("creates an invitation and stores only its token hash", async () => {
-        const response = await fetch(
-          `${baseUrl}/api/v1/organizations/invitations`,
-          {
-            method: "POST",
-            headers: organizationHeaders(tokens.owner),
-            body: JSON.stringify({
-              email: `organization-invitee-${uniqueId}@example.com`,
-              role: "ANALYST",
-              expiresInDays: 7,
-            }),
-          },
-        );
+      await t.test(
+        "creates an invitation and stores only its token hash",
+        async () => {
+          const response = await fetch(
+            `${baseUrl}/api/v1/organizations/invitations`,
+            {
+              method: "POST",
+              headers: organizationHeaders(tokens.owner),
+              body: JSON.stringify({
+                email: `organization-invitee-${uniqueId}@example.com`,
+                role: "ANALYST",
+                expiresInDays: 7,
+              }),
+            },
+          );
 
-        assert.equal(response.status, 201);
+          assert.equal(response.status, 201);
 
-        const payload = await response.json();
-        assert.ok(payload.data.invitation.id);
-        assert.equal(payload.data.invitation.email, `organization-invitee-${uniqueId}@example.com`);
-        assert.equal(payload.data.invitation.role, "ANALYST");
-        assert.ok(payload.data.token);
+          const payload = await response.json();
+          assert.ok(payload.data.invitation.id);
+          assert.equal(
+            payload.data.invitation.email,
+            `organization-invitee-${uniqueId}@example.com`,
+          );
+          assert.equal(payload.data.invitation.role, "ANALYST");
+          assert.ok(payload.data.token);
 
-        existingInvitation = {
-          id: payload.data.invitation.id,
-          token: payload.data.token,
-        };
+          existingInvitation = {
+            id: payload.data.invitation.id,
+            token: payload.data.token,
+          };
 
-        const stored = await prisma.invitation.findUniqueOrThrow({
-          where: { id: existingInvitation.id },
-          select: { tokenHash: true },
-        });
+          const stored = await prisma.invitation.findUniqueOrThrow({
+            where: { id: existingInvitation.id },
+            select: { tokenHash: true },
+          });
 
-        assert.notEqual(stored.tokenHash, existingInvitation.token);
-        assert.equal(stored.tokenHash.length, 64);
-      });
+          assert.notEqual(stored.tokenHash, existingInvitation.token);
+          assert.equal(stored.tokenHash.length, 64);
+        },
+      );
 
-      await t.test("lists invitations without exposing token hashes", async () => {
-        assert.ok(existingInvitation);
+      await t.test(
+        "lists invitations without exposing token hashes",
+        async () => {
+          assert.ok(existingInvitation);
 
-        const response = await fetch(
-          `${baseUrl}/api/v1/organizations/invitations`,
-          { headers: organizationHeaders(tokens.owner) },
-        );
+          const response = await fetch(
+            `${baseUrl}/api/v1/organizations/invitations`,
+            { headers: organizationHeaders(tokens.owner) },
+          );
 
-        assert.equal(response.status, 200);
+          assert.equal(response.status, 200);
 
-        const payload = await response.json();
-        const invitation = payload.data.find(
-          (item: { id: string }) => item.id === existingInvitation?.id,
-        );
+          const payload = await response.json();
+          const invitation = payload.data.find(
+            (item: { id: string }) => item.id === existingInvitation?.id,
+          );
 
-        assert.ok(invitation);
-        assert.equal(Object.hasOwn(invitation, "token"), false);
-        assert.equal(Object.hasOwn(invitation, "tokenHash"), false);
-      });
+          assert.ok(invitation);
+          assert.equal(Object.hasOwn(invitation, "token"), false);
+          assert.equal(Object.hasOwn(invitation, "tokenHash"), false);
+        },
+      );
 
       await t.test("rejects duplicate active invitations", async () => {
         const response = await fetch(
@@ -535,32 +562,35 @@ test("Organization settings, member management and invitations API integration",
         assert.equal(payload.error.code, "INVITATION_ALREADY_PENDING");
       });
 
-      await t.test("existing account accepts a matching invitation", async () => {
-        assert.ok(existingInvitation);
+      await t.test(
+        "existing account accepts a matching invitation",
+        async () => {
+          assert.ok(existingInvitation);
 
-        const response = await fetch(
-          `${baseUrl}/api/v1/auth/invitations/accept`,
-          {
-            method: "POST",
-            headers: jsonHeaders(tokens.invitee),
-            body: JSON.stringify({ token: existingInvitation.token }),
-          },
-        );
+          const response = await fetch(
+            `${baseUrl}/api/v1/auth/invitations/accept`,
+            {
+              method: "POST",
+              headers: jsonHeaders(tokens.invitee),
+              body: JSON.stringify({ token: existingInvitation.token }),
+            },
+          );
 
-        assert.equal(response.status, 200);
+          assert.equal(response.status, 200);
 
-        const payload = await response.json();
-        assert.equal(payload.data.role, "ANALYST");
-        assert.equal(payload.data.organizationId, organization.id);
+          const payload = await response.json();
+          assert.equal(payload.data.role, "ANALYST");
+          assert.equal(payload.data.organizationId, organization.id);
 
-        const stored = await prisma.invitation.findUniqueOrThrow({
-          where: { id: existingInvitation.id },
-          select: { status: true, acceptedAt: true },
-        });
+          const stored = await prisma.invitation.findUniqueOrThrow({
+            where: { id: existingInvitation.id },
+            select: { status: true, acceptedAt: true },
+          });
 
-        assert.equal(stored.status, "ACCEPTED");
-        assert.ok(stored.acceptedAt);
-      });
+          assert.equal(stored.status, "ACCEPTED");
+          assert.ok(stored.acceptedAt);
+        },
+      );
 
       await t.test("an accepted invitation cannot be reused", async () => {
         assert.ok(existingInvitation);
@@ -605,74 +635,75 @@ test("Organization settings, member management and invitations API integration",
         };
       });
 
-      await t.test("new account registration accepts invitation without creating an organization", async () => {
-        assert.ok(newAccountInvitation);
+      await t.test(
+        "new account registration accepts invitation without creating an organization",
+        async () => {
+          assert.ok(newAccountInvitation);
 
-        const organizationCountBefore = await prisma.organization.count();
-
-        const response = await fetch(
-          `${baseUrl}/api/v1/auth/invitations/register`,
-          {
-            method: "POST",
-            headers: jsonHeaders(),
-            body: JSON.stringify({
-              token: newAccountInvitation.token,
-              name: "Organization API New User",
-              password: "OpsPulse-Invitation-Password-2026!",
-            }),
-          },
-        );
-
-        assert.equal(response.status, 201);
-
-        const payload = await response.json();
-        assert.equal(
-          payload.data.user.email,
-          `organization-new-user-${uniqueId}@example.com`,
-        );
-        assert.equal(payload.data.organizations.length, 1);
-        assert.equal(payload.data.organizations[0].id, organization.id);
-        assert.equal(payload.data.organizations[0].role, "MANAGER");
-
-        const setCookie = response.headers.get("set-cookie") ?? "";
-        assert.ok(setCookie.includes(`${SESSION_COOKIE_NAME}=`));
-
-        userIds.push(payload.data.user.id);
-
-        const membership = await prisma.membership.findUnique({
-          where: {
-            userId_organizationId: {
-              userId: payload.data.user.id,
-              organizationId: organization.id,
+          const response = await fetch(
+            `${baseUrl}/api/v1/auth/invitations/register`,
+            {
+              method: "POST",
+              headers: jsonHeaders(),
+              body: JSON.stringify({
+                token: newAccountInvitation.token,
+                name: "Organization API New User",
+                password: "OpsPulse-Invitation-Password-2026!",
+              }),
             },
-          },
-        });
+          );
 
-        assert.ok(membership);
-        assert.equal(membership.role, "MANAGER");
+          assert.equal(response.status, 201);
 
-        const organizationCountAfter = await prisma.organization.count();
-        assert.equal(organizationCountAfter, organizationCountBefore);
-      });
+          const payload = await response.json();
+          assert.equal(
+            payload.data.user.email,
+            `organization-new-user-${uniqueId}@example.com`,
+          );
+          assert.equal(payload.data.organizations.length, 1);
+          assert.equal(payload.data.organizations[0].id, organization.id);
+          assert.equal(payload.data.organizations[0].role, "MANAGER");
 
-      await t.test("invitation registration rejects reused tokens", async () => {
-        assert.ok(newAccountInvitation);
+          const setCookie = response.headers.get("set-cookie") ?? "";
+          assert.ok(setCookie.includes(`${SESSION_COOKIE_NAME}=`));
 
-        const response = await fetch(
-          `${baseUrl}/api/v1/auth/invitations/register`,
-          {
-            method: "POST",
-            headers: jsonHeaders(),
-            body: JSON.stringify({
-              token: newAccountInvitation.token,
-              name: "Another New User",
-              password: "OpsPulse-Invitation-Password-2026!",
-            }),
-          },
-        );
+          userIds.push(payload.data.user.id);
 
-        assert.equal(response.status, 404);
-      });
+          const membership = await prisma.membership.findUnique({
+            where: {
+              userId_organizationId: {
+                userId: payload.data.user.id,
+                organizationId: organization.id,
+              },
+            },
+          });
+
+          assert.ok(membership);
+          assert.equal(membership.role, "MANAGER");
+        },
+      );
+
+      await t.test(
+        "invitation registration rejects reused tokens",
+        async () => {
+          assert.ok(newAccountInvitation);
+
+          const response = await fetch(
+            `${baseUrl}/api/v1/auth/invitations/register`,
+            {
+              method: "POST",
+              headers: jsonHeaders(),
+              body: JSON.stringify({
+                token: newAccountInvitation.token,
+                name: "Another New User",
+                password: "OpsPulse-Invitation-Password-2026!",
+              }),
+            },
+          );
+
+          assert.equal(response.status, 404);
+        },
+      );
 
       await t.test("revokes a pending invitation", async () => {
         const create = await fetch(
@@ -710,56 +741,62 @@ test("Organization settings, member management and invitations API integration",
         assert.equal(stored.status, "REVOKED");
       });
 
-      await t.test("ADMIN can create invitations but cannot assign OWNER", async () => {
-        const forbidden = await fetch(
-          `${baseUrl}/api/v1/organizations/invitations`,
-          {
-            method: "POST",
-            headers: organizationHeaders(tokens.admin),
-            body: JSON.stringify({
-              email: `organization-owner-invite-${uniqueId}@example.com`,
-              role: "OWNER",
-            }),
-          },
-        );
-
-        assert.equal(forbidden.status, 400);
-
-        const allowed = await fetch(
-          `${baseUrl}/api/v1/organizations/invitations`,
-          {
-            method: "POST",
-            headers: organizationHeaders(tokens.admin),
-            body: JSON.stringify({
-              email: `organization-admin-invite-${uniqueId}@example.com`,
-              role: "MEMBER",
-            }),
-          },
-        );
-
-        assert.equal(allowed.status, 201);
-      });
-
-      await t.test("rejects state-changing requests from an untrusted origin", async () => {
-        const response = await fetch(
-          `${baseUrl}/api/v1/organizations/current`,
-          {
-            method: "PATCH",
-            headers: {
-              Cookie: cookie(tokens.owner),
-              "X-Organization-Id": organization.id,
-              Origin: "https://untrusted.example",
-              "Content-Type": "application/json",
+      await t.test(
+        "ADMIN can create invitations but cannot assign OWNER",
+        async () => {
+          const forbidden = await fetch(
+            `${baseUrl}/api/v1/organizations/invitations`,
+            {
+              method: "POST",
+              headers: organizationHeaders(tokens.admin),
+              body: JSON.stringify({
+                email: `organization-owner-invite-${uniqueId}@example.com`,
+                role: "OWNER",
+              }),
             },
-            body: JSON.stringify({ name: "Untrusted Update" }),
-          },
-        );
+          );
 
-        assert.equal(response.status, 403);
+          assert.equal(forbidden.status, 400);
 
-        const payload = await response.json();
-        assert.equal(payload.error.code, "ORIGIN_NOT_ALLOWED");
-      });
+          const allowed = await fetch(
+            `${baseUrl}/api/v1/organizations/invitations`,
+            {
+              method: "POST",
+              headers: organizationHeaders(tokens.admin),
+              body: JSON.stringify({
+                email: `organization-admin-invite-${uniqueId}@example.com`,
+                role: "MEMBER",
+              }),
+            },
+          );
+
+          assert.equal(allowed.status, 201);
+        },
+      );
+
+      await t.test(
+        "rejects state-changing requests from an untrusted origin",
+        async () => {
+          const response = await fetch(
+            `${baseUrl}/api/v1/organizations/current`,
+            {
+              method: "PATCH",
+              headers: {
+                Cookie: cookie(tokens.owner),
+                "X-Organization-Id": organization.id,
+                Origin: "https://untrusted.example",
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ name: "Untrusted Update" }),
+            },
+          );
+
+          assert.equal(response.status, 403);
+
+          const payload = await response.json();
+          assert.equal(payload.error.code, "ORIGIN_NOT_ALLOWED");
+        },
+      );
     });
   } finally {
     if (organizationIds.length > 0) {

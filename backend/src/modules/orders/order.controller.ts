@@ -8,7 +8,7 @@ import {
   createOrder,
   getOrder,
   listOrders,
-  updateOrderStatus,
+  updateOrderStatusWithMetadata,
 } from "./order.service.js";
 
 import type {
@@ -25,6 +25,7 @@ type ValidatedRequest = {
 
 function getOrderContext(res: Parameters<RequestHandler>[1]): OrderContext {
   const organizationId: unknown = res.locals.organizationId;
+  const authenticatedUser: unknown = res.locals.authenticatedUser;
 
   if (
     typeof organizationId !== "string" ||
@@ -37,7 +38,24 @@ function getOrderContext(res: Parameters<RequestHandler>[1]): OrderContext {
     );
   }
 
-  return { organizationId };
+  if (
+    typeof authenticatedUser !== "object" ||
+    authenticatedUser === null ||
+    !("id" in authenticatedUser) ||
+    typeof authenticatedUser.id !== "string" ||
+    authenticatedUser.id.trim().length === 0
+  ) {
+    throw new ApiError(
+      401,
+      "AUTHENTICATED_USER_REQUIRED",
+      "An authenticated user context is required.",
+    );
+  }
+
+  return {
+    organizationId,
+    userId: authenticatedUser.id,
+  };
 }
 
 function getValidatedValue<T>(
@@ -106,14 +124,17 @@ export const updateOrderStatusController: RequestHandler = async (req, res) => {
 
   const input = req.body as UpdateOrderStatusInput;
 
-  const result = await updateOrderStatus(context, orderId, input);
+  const transition = await updateOrderStatusWithMetadata(context, orderId, input);
+  const result = transition.order;
 
-  publishOrganizationEvent(context.organizationId, "order:updated", {
-    orderId: result.id,
-    orderNumber: result.orderNumber,
-    status: result.status,
-    updatedAt: result.updatedAt.toISOString(),
-  });
+  if (transition.transitioned) {
+    publishOrganizationEvent(context.organizationId, "order:updated", {
+      orderId: result.id,
+      orderNumber: result.orderNumber,
+      status: result.status,
+      updatedAt: result.updatedAt.toISOString(),
+    });
+  }
 
   return sendSuccess(res, result);
 };

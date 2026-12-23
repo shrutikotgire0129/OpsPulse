@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+﻿import { createHash } from "node:crypto";
 
 import { Prisma } from "../../generated/prisma/client.js";
 
 import { ApiError } from "../../lib/http/api-error.js";
 import { prisma } from "../../lib/prisma.js";
+import { createOrganizationNotifications } from "../notifications/notification-persistence.service.js";
 
 import type {
   CreateStockAdjustmentInput,
@@ -111,6 +112,16 @@ export async function createStockAdjustment(
       400,
       "INVALID_IDEMPOTENCY_KEY",
       "The Idempotency-Key header must contain between 1 and 255 characters.",
+    );
+  }
+
+  const actorId = context.userId;
+
+  if (typeof actorId !== "string" || actorId.trim().length === 0) {
+    throw new ApiError(
+      401,
+      "AUTHENTICATED_USER_REQUIRED",
+      "An authenticated user is required to adjust inventory.",
     );
   }
 
@@ -288,6 +299,20 @@ export async function createStockAdjustment(
           requestFingerprint: fingerprint,
           onHandAfter: updatedInventory.onHand,
           availableAfter,
+        },
+      });
+      await createOrganizationNotifications(tx, {
+        organizationId: context.organizationId,
+        actorId,
+        type: "INVENTORY_ADJUSTED",
+        title: "Inventory adjusted",
+        message: `Stock for ${product.name} was adjusted.`,
+        data: {
+          productId: product.id,
+          productName: product.name,
+          movementId: movement.id,
+          quantity: movement.quantity.toString(),
+          movementType: movement.type,
         },
       });
 

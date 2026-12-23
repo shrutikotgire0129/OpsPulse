@@ -29,6 +29,7 @@ test("Inventory service PostgreSQL integration", async (t) => {
   const uniqueId = randomUUID().replace(/-/g, "");
   const organizationIds: string[] = [];
   const productIds: string[] = [];
+  const userIds: string[] = [];
 
   let context: InventoryContext;
   let otherContext: InventoryContext;
@@ -36,6 +37,25 @@ test("Inventory service PostgreSQL integration", async (t) => {
   let otherProductId = "";
 
   try {
+    const user = await prisma.user.create({
+      data: {
+        name: "Inventory Test Actor",
+        email: `inventory-actor-${uniqueId}@example.com`,
+        status: "ACTIVE",
+      },
+      select: { id: true },
+    });
+
+    const otherUser = await prisma.user.create({
+      data: {
+        name: "Inventory Other Actor",
+        email: `inventory-other-actor-${uniqueId}@example.com`,
+        status: "ACTIVE",
+      },
+      select: { id: true },
+    });
+
+    userIds.push(user.id, otherUser.id);
     const organization = await prisma.organization.create({
       data: {
         name: `Inventory Test Organization ${uniqueId}`,
@@ -45,7 +65,10 @@ test("Inventory service PostgreSQL integration", async (t) => {
     });
 
     organizationIds.push(organization.id);
-    context = { organizationId: organization.id };
+    context = {
+      organizationId: organization.id,
+      userId: user.id,
+    };
 
     const otherOrganization = await prisma.organization.create({
       data: {
@@ -56,7 +79,25 @@ test("Inventory service PostgreSQL integration", async (t) => {
     });
 
     organizationIds.push(otherOrganization.id);
-    otherContext = { organizationId: otherOrganization.id };
+    otherContext = {
+      organizationId: otherOrganization.id,
+      userId: otherUser.id,
+    };
+
+    await prisma.membership.createMany({
+      data: [
+        {
+          userId: user.id,
+          organizationId: organization.id,
+          role: "OWNER",
+        },
+        {
+          userId: otherUser.id,
+          organizationId: otherOrganization.id,
+          role: "OWNER",
+        },
+      ],
+    });
 
     const product = await prisma.product.create({
       data: {
@@ -653,10 +694,7 @@ test("Inventory service PostgreSQL integration", async (t) => {
 
         assert.equal(movementCount, 1);
 
-        const firstProductDetail = await getInventoryDetail(
-          context,
-          productId,
-        );
+        const firstProductDetail = await getInventoryDetail(context, productId);
         const competingProductDetail = await getInventoryDetail(
           context,
           competingProduct.id,
@@ -722,6 +760,14 @@ test("Inventory service PostgreSQL integration", async (t) => {
       await prisma.organization.deleteMany({
         where: {
           id: { in: organizationIds },
+        },
+      });
+    }
+
+    if (userIds.length > 0) {
+      await prisma.user.deleteMany({
+        where: {
+          id: { in: userIds },
         },
       });
     }

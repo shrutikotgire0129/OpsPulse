@@ -1,4 +1,4 @@
-import type { Server as HttpServer } from "node:http";
+﻿import type { Server as HttpServer } from "node:http";
 
 import { Server } from "socket.io";
 
@@ -25,6 +25,7 @@ type OrganizationEvent =
   | "order:created"
   | "order:updated"
   | "inventory:adjusted";
+type NotificationEvent = "notification:new" | "notification:read";
 
 let io: Server | null = null;
 
@@ -73,6 +74,10 @@ function organizationRoom(organizationId: string): string {
 
 function sessionRoom(sessionId: string): string {
   return `session:${sessionId}`;
+}
+
+function userRoom(organizationId: string, userId: string): string {
+  return `organization:${organizationId}:user:${userId}`;
 }
 
 async function authenticateSocket(
@@ -242,6 +247,7 @@ export function initializeSocketServer(
 
     socket.join(organizationRoom(identity.organizationId));
     socket.join(sessionRoom(identity.sessionId));
+    socket.join(userRoom(identity.organizationId, identity.userId));
 
     const revalidationTimer = setInterval(() => {
       void isSocketIdentityValid(identity)
@@ -280,6 +286,27 @@ export function publishOrganizationEvent(
   payload: Record<string, unknown>,
 ): void {
   io?.to(organizationRoom(organizationId)).emit(event, payload);
+}
+
+export async function publishUserNotificationEvent(
+  organizationId: string,
+  userId: string,
+  event: NotificationEvent,
+  payload: Record<string, unknown>,
+): Promise<boolean> {
+  if (!io) {
+    return false;
+  }
+
+  const room = userRoom(organizationId, userId);
+  const connectedSockets = await io.in(room).fetchSockets();
+
+  if (connectedSockets.length === 0) {
+    return false;
+  }
+
+  io.to(room).emit(event, payload);
+  return true;
 }
 
 export function disconnectSessionSockets(sessionId: string): void {

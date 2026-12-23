@@ -20,6 +20,7 @@ import { customerRouter } from "./modules/customers/customer.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import { inventoryRouter } from "./modules/inventory/inventory.routes.js";
 import { orderRouter } from "./modules/orders/order.routes.js";
+import { notificationRouter } from "./modules/notifications/notification.routes.js";
 import { organizationsRouter } from "./modules/organizations/organizations.routes.js";
 import { paymentRouter } from "./modules/payments/payment.routes.js";
 import { razorpayWebhookRouter } from "./modules/payments/razorpay-webhook.routes.js";
@@ -71,6 +72,7 @@ app.use("/api/v1/orders", ...businessApiMiddleware, orderRouter);
 app.use("/api/v1/payments", ...businessApiMiddleware, paymentRouter);
 app.use("/api/v1/analytics", ...businessApiMiddleware, analyticsRouter);
 app.use("/api/v1/inventory", ...businessApiMiddleware, inventoryRouter);
+app.use("/api/v1/notifications", ...businessApiMiddleware, notificationRouter);
 app.use("/api/v1/reports", ...businessApiMiddleware, reportsRouter);
 app.use(
   "/api/v1/organizations",

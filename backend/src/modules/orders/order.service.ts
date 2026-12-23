@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+﻿import { randomUUID } from "node:crypto";
 
 import { Prisma } from "../../generated/prisma/client.js";
 
 import { ApiError } from "../../lib/http/api-error.js";
 import { prisma } from "../../lib/prisma.js";
+import { createOrganizationNotifications } from "../notifications/notification-persistence.service.js";
 
 import type {
   CreateOrderInput,
@@ -389,7 +390,7 @@ export async function createOrder(
 
       assertMoneyPrecision(grandTotal, "Order grand total");
 
-      return tx.order.create({
+      const order = await tx.order.create({
         data: {
           orderNumber: createOrderNumber(),
           status: "PENDING",
@@ -441,6 +442,21 @@ export async function createOrder(
         },
         include: orderDetailsInclude,
       });
+
+      await createOrganizationNotifications(tx, {
+        organizationId: context.organizationId,
+        actorId: context.userId,
+        type: "ORDER_CREATED",
+        title: "New order created",
+        message: `Order ${order.orderNumber} was created.`,
+        data: {
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          status: order.status,
+        },
+      });
+
+      return order;
     });
   } catch (error) {
     handleOrderDatabaseError(error);
@@ -453,7 +469,7 @@ export async function createOrder(
  * The status comparison in updateMany provides optimistic concurrency
  * protection: a request can only transition the status it originally read.
  */
-export async function updateOrderStatus(
+export async function updateOrderStatusWithMetadata(
   context: OrderContext,
   orderId: string,
   input: UpdateOrderStatusInput,
@@ -474,7 +490,6 @@ export async function updateOrderStatus(
         throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
       }
 
-      // Retrying the same successful request is an idempotent no-op.
       if (currentOrder.status === input.status) {
         const unchangedOrder = await tx.order.findFirst({
           where: {
@@ -488,7 +503,7 @@ export async function updateOrderStatus(
           throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
         }
 
-        return unchangedOrder;
+        return { order: unchangedOrder, transitioned: false };
       }
 
       const allowedTransitions =
@@ -538,7 +553,6 @@ export async function updateOrderStatus(
           throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
         }
 
-        // Another request may have completed this exact transition.
         if (latestOrder.status === input.status) {
           const unchangedOrder = await tx.order.findFirst({
             where: {
@@ -552,7 +566,7 @@ export async function updateOrderStatus(
             throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
           }
 
-          return unchangedOrder;
+          return { order: unchangedOrder, transitioned: false };
         }
 
         throw new ApiError(
@@ -579,9 +593,34 @@ export async function updateOrderStatus(
         throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
       }
 
-      return updatedOrder;
+      await createOrganizationNotifications(tx, {
+        organizationId: context.organizationId,
+        actorId: context.userId,
+        type: "ORDER_STATUS_CHANGED",
+        title: "Order status updated",
+        message: `Order ${updatedOrder.orderNumber} changed to ${input.status}.`,
+        data: {
+          orderId: updatedOrder.id,
+          orderNumber: updatedOrder.orderNumber,
+          status: updatedOrder.status,
+        },
+      });
+
+      return { order: updatedOrder, transitioned: true };
     });
   } catch (error) {
     handleOrderDatabaseError(error);
   }
+}
+
+/**
+ * Preserve the original service contract for callers that only need the order.
+ */
+export async function updateOrderStatus(
+  context: OrderContext,
+  orderId: string,
+  input: UpdateOrderStatusInput,
+) {
+  const result = await updateOrderStatusWithMetadata(context, orderId, input);
+  return result.order;
 }
