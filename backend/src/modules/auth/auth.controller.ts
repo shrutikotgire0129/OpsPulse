@@ -1,6 +1,5 @@
 import type { RequestHandler } from "express";
 
-import { env } from "../../config/env.js";
 import { sendSuccess } from "../../lib/http/api-response.js";
 import {
   getCurrentSession,
@@ -9,6 +8,7 @@ import {
   registerUser,
 } from "./auth.service.js";
 import { SESSION_COOKIE_NAME } from "./session.js";
+import { getSessionCookieOptions } from "./session-cookie.js";
 import { disconnectSessionSockets } from "../../sockets/index.js";
 
 import type { LoginInput, RegisterInput } from "./auth.schema.js";
@@ -31,13 +31,8 @@ export const loginController: RequestHandler = async (req, res) => {
 
   const result = await loginUser(input);
 
-  res.cookie(SESSION_COOKIE_NAME, result.sessionToken, {
-    httpOnly: true,
-    secure: env.NODE_ENV === "production",
-    sameSite: env.NODE_ENV === "production" ? "none" : "lax",
-    path: "/",
-    expires: result.expiresAt,
-  });
+  res.cookie(SESSION_COOKIE_NAME, result.sessionToken, getSessionCookieOptions(result.expiresAt));
+
 
   return sendSuccess(
     res,
@@ -80,12 +75,8 @@ export const logoutController: RequestHandler = async (_req, res) => {
 
   disconnectSessionSockets(authenticatedUser.sessionId);
 
-  res.clearCookie(SESSION_COOKIE_NAME, {
-    httpOnly: true,
-    secure: env.NODE_ENV === "production",
-    sameSite: env.NODE_ENV === "production" ? "none" : "lax",
-    path: "/",
-  });
+  res.clearCookie(SESSION_COOKIE_NAME, getSessionCookieOptions());
+
 
   return sendSuccess(res, { loggedOut: true }, 200);
 };

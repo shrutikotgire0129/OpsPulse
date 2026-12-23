@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -68,6 +69,9 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const operationSequence = useRef(0);
+  const mounted = useRef(false);
+
   const [user, setUser] = useState<AuthUser | null>(null);
   const [organizations, setOrganizations] = useState<AuthOrganization[]>([]);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState<
@@ -75,6 +79,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   >(null);
   const [status, setStatus] = useState<AuthContextValue["status"]>("loading");
   const [error, setError] = useState<string | null>(null);
+
+  const isCurrentOperation = useCallback(
+    (operationId: number) =>
+      mounted.current && operationSequence.current === operationId,
+    [],
+  );
 
   const applySession = useCallback((session: AuthSession) => {
     setUser(session.user);
@@ -99,6 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const handleUnauthorized = useCallback(() => {
+    operationSequence.current += 1;
+
     queryClient.clear();
     clearSession();
     setError(null);
@@ -106,21 +118,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSession, queryClient]);
 
   useEffect(() => {
+    mounted.current = true;
     setUnauthorizedHandler(handleUnauthorized);
 
     return () => {
+      mounted.current = false;
+      operationSequence.current += 1;
       setUnauthorizedHandler(null);
     };
   }, [handleUnauthorized]);
 
   const refreshSession = useCallback(async () => {
+    const operationId = ++operationSequence.current;
+
     setError(null);
     setStatus("loading");
 
     try {
       const session = await apiRequest<AuthSession>("/api/v1/auth/session");
+
+      if (!isCurrentOperation(operationId)) return;
+
       applySession(session);
     } catch (cause) {
+      if (!isCurrentOperation(operationId)) return;
+
       if (cause instanceof ApiError && cause.status === 401) {
         clearSession();
         setError(null);
@@ -136,19 +158,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setError(message);
       setStatus("error");
     }
-  }, [applySession, clearSession]);
+  }, [applySession, clearSession, isCurrentOperation]);
 
   useEffect(() => {
-    let active = true;
+    const operationId = ++operationSequence.current;
 
     apiRequest<AuthSession>("/api/v1/auth/session")
       .then((session) => {
-        if (!active) return;
+        if (!isCurrentOperation(operationId)) return;
 
         applySession(session);
       })
       .catch((cause: unknown) => {
-        if (!active) return;
+        if (!isCurrentOperation(operationId)) return;
 
         if (cause instanceof ApiError && cause.status === 401) {
           clearSession();
@@ -167,12 +189,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
     return () => {
-      active = false;
+      if (operationSequence.current === operationId) {
+        operationSequence.current += 1;
+      }
     };
-  }, [applySession, clearSession]);
+  }, [applySession, clearSession, isCurrentOperation]);
 
   const login = useCallback(
     async (input: LoginInput) => {
+      const operationId = ++operationSequence.current;
+
       setError(null);
 
       try {
@@ -181,16 +207,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           body: input,
         });
 
+        if (!isCurrentOperation(operationId)) return;
+
         applySession(session);
       } catch (cause) {
-        const message =
-          cause instanceof Error ? cause.message : "Login failed.";
+        if (isCurrentOperation(operationId)) {
+          const message =
+            cause instanceof Error ? cause.message : "Login failed.";
 
-        setError(message);
+          setError(message);
+        }
+
         throw cause;
       }
     },
-    [applySession],
+    [applySession, isCurrentOperation],
   );
 
   const register = useCallback(async (input: RegisterInput) => {
@@ -202,15 +233,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: input,
       });
     } catch (cause) {
-      const message =
-        cause instanceof Error ? cause.message : "Registration failed.";
+      if (mounted.current) {
+        const message =
+          cause instanceof Error ? cause.message : "Registration failed.";
 
-      setError(message);
+        setError(message);
+      }
+
       throw cause;
     }
   }, []);
 
   const logout = useCallback(async () => {
+    const operationId = ++operationSequence.current;
+
     setError(null);
 
     try {
@@ -218,11 +254,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
       });
     } finally {
-      queryClient.clear();
-      clearSession();
-      setStatus("unauthenticated");
+      if (isCurrentOperation(operationId)) {
+        ++operationSequence.current;
+        queryClient.clear();
+        clearSession();
+        setError(null);
+        setStatus("unauthenticated");
+      }
     }
-  }, [clearSession, queryClient]);
+  }, [clearSession, isCurrentOperation, queryClient]);
 
   const selectOrganization = useCallback(
     (organizationId: string) => {
