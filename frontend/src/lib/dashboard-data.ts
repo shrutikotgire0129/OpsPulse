@@ -7,6 +7,7 @@
   Settings,
   ShoppingCart,
   Users,
+  UserCog,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -33,6 +34,7 @@ export const navigation = [
     items: [
       { name: "Payments", icon: CreditCard },
       { name: "Reports", icon: Wallet },
+      { name: "Members", icon: UserCog },
       { name: "Settings", icon: Settings },
     ],
   },

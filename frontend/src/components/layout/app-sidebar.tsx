@@ -116,7 +116,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             </p>
 
             <div className="space-y-1">
-              {group.items.filter((item) => { if (selectedOrganization?.role !== "MEMBER") return true; return item.name !== "Reports" && item.name !== "Payments"; }).map((item) => {
+              {group.items.filter((item) => { const role = selectedOrganization?.role; if (item.name === "Members" || item.name === "Settings") return role === "OWNER" || role === "ADMIN"; if (role === "MEMBER") return item.name !== "Reports" && item.name !== "Payments"; return true; }).map((item) => {
                 const Icon = item.icon;
 
                 const href =
@@ -130,7 +130,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                           ? "/customers"
                           : item.name === "Inventory"
                             ? "/inventory"
-                            : item.name === "Reports" ? "/reports" : item.name === "Payments" ? "/payments" : "#";
+                            : item.name === "Reports" ? "/reports" : item.name === "Payments" ? "/payments" : item.name === "Members" ? "/members" : item.name === "Settings" ? "/settings" : "#";
 
                 const isActive = pathname === href && href !== "#";
 
