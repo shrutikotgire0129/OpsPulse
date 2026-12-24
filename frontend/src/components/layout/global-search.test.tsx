@@ -245,11 +245,75 @@ describe("GlobalSearch", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("selects the first result with ArrowDown and navigates with Enter", async () => {
+    const onClose = vi.fn();
+    setupSearch({ onClose });
+
+    const input = screen.getByRole("textbox", {
+      name: "Search across your organization",
+    });
+
+    fireEvent.change(input, { target: { value: "widget" } });
+
+    const productResult = await screen.findByRole("button", {
+      name: /Widget Pro/,
+    });
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+
+    expect(productResult).toHaveAttribute("aria-current", "true");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(mockPush).toHaveBeenCalledWith("/products?search=widget");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("wraps selection to the last result when ArrowUp is pressed first", async () => {
+    setupSearch();
+
+    const input = screen.getByRole("textbox", {
+      name: "Search across your organization",
+    });
+
+    fireEvent.change(input, { target: { value: "widget" } });
+
+    const inventoryResult = await screen.findByRole("button", {
+      name: /Widget Stock/,
+    });
+
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+
+    expect(inventoryResult).toHaveAttribute("aria-current", "true");
+  });
+
+  it("wraps selection to the first result after the last result", async () => {
+    setupSearch();
+
+    const input = screen.getByRole("textbox", {
+      name: "Search across your organization",
+    });
+
+    fireEvent.change(input, { target: { value: "widget" } });
+
+    const productResult = await screen.findByRole("button", {
+      name: /Widget Pro/,
+    });
+
+    await screen.findByRole("button", { name: /Widget Stock/ });
+
+    for (let index = 0; index < 5; index += 1) {
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+    }
+
+    expect(productResult).toHaveAttribute("aria-current", "true");
+  });
+
   it("closes when Escape is pressed", () => {
     const onClose = vi.fn();
     setupSearch({ onClose });
 
-    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
 
     expect(onClose).toHaveBeenCalledOnce();
   });

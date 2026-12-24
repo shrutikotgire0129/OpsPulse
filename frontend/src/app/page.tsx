@@ -186,7 +186,7 @@ export default function Home() {
           </div>
         </div>
 
-        <section>
+        <section id="analytics" className="scroll-mt-24">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-semibold text-slate-800">
               Business overview

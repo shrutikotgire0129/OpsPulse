@@ -22,6 +22,36 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [status, router]);
 
   useEffect(() => {
+    function handleGlobalSearchShortcut(event: KeyboardEvent) {
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        event.key.toLowerCase() !== "k"
+      ) {
+        return;
+      }
+
+      const target = event.target;
+
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.closest("input, textarea, select, [contenteditable='true']"))
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      setSearchOpen(true);
+    }
+
+    document.addEventListener("keydown", handleGlobalSearchShortcut);
+
+    return () => {
+      document.removeEventListener("keydown", handleGlobalSearchShortcut);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!mobileOpen) {
       return;
     }

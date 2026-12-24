@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 interface UseDialogAccessibilityOptions {
   onClose: () => void;
   canClose?: boolean;
+  enabled?: boolean;
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -17,11 +18,10 @@ const FOCUSABLE_SELECTOR = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
-export function useDialogAccessibility<
-  T extends HTMLElement = HTMLElement,
->({
+export function useDialogAccessibility<T extends HTMLElement = HTMLElement>({
   onClose,
   canClose = true,
+  enabled = true,
 }: UseDialogAccessibilityOptions) {
   const dialogRef = useRef<T>(null);
   const onCloseRef = useRef(onClose);
@@ -33,8 +33,9 @@ export function useDialogAccessibility<
   }, [onClose, canClose]);
 
   useEffect(() => {
-    const dialog = dialogRef.current;
+    if (!enabled) return;
 
+    const dialog = dialogRef.current;
     if (!dialog) return;
 
     const activeDialog: T = dialog;
@@ -50,7 +51,7 @@ export function useDialogAccessibility<
       );
     }
 
-    const initialFocus: HTMLElement | null =
+    const initialFocus =
       activeDialog.querySelector<HTMLElement>("[autofocus]") ??
       getFocusableElements()[0] ??
       null;
@@ -91,7 +92,10 @@ export function useDialogAccessibility<
     }
 
     function handleFocusIn(event: FocusEvent) {
-      if (event.target instanceof Node && !activeDialog.contains(event.target)) {
+      if (
+        event.target instanceof Node &&
+        !activeDialog.contains(event.target)
+      ) {
         (getFocusableElements()[0] ?? activeDialog).focus();
       }
     }
@@ -110,7 +114,7 @@ export function useDialogAccessibility<
         previouslyFocused.focus();
       }
     };
-  }, []);
+  }, [enabled]);
 
   return dialogRef;
 }

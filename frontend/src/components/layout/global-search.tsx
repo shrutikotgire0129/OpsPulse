@@ -20,6 +20,7 @@ import type { ProductsResponse } from "@/hooks/use-products";
 import type { CustomersResponse } from "@/hooks/use-customers";
 import type { OrdersResponse } from "@/hooks/use-orders";
 import type { InventoryResponse } from "@/hooks/use-inventory";
+import { useDialogAccessibility } from "@/hooks/use-dialog-accessibility";
 
 interface GlobalSearchProps {
   open: boolean;
@@ -36,10 +37,15 @@ export function GlobalSearch({
   onClose,
 }: GlobalSearchProps) {
   const router = useRouter();
+  const dialogRef = useDialogAccessibility<HTMLElement>({
+    onClose,
+    enabled: open,
+  });
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [activeResultIndex, setActiveResultIndex] = useState(-1);
 
   useEffect(() => {
     if (!open) {
@@ -58,17 +64,6 @@ export function GlobalSearch({
 
     return () => window.clearTimeout(timeout);
   }, [search]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
-    }
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
 
   const canSearch =
     open &&
@@ -138,6 +133,63 @@ export function GlobalSearch({
   const totalResults =
     products.length + customers.length + orders.length + inventory.length;
 
+  const results = [
+    ...products.map((product) => ({
+      key: product.id,
+      title: product.name,
+      description: product.sku ? `SKU: ${product.sku}` : product.status,
+      path: "/products",
+    })),
+    ...customers.map((customer) => ({
+      key: customer.id,
+      title:
+        `${customer.firstName} ${customer.lastName}`.trim() ||
+        customer.company ||
+        "Unnamed customer",
+      description: customer.email || customer.company || "Customer",
+      path: "/customers",
+    })),
+    ...orders.map((order) => ({
+      key: order.id,
+      title: order.orderNumber,
+      description: order.status,
+      path: "/orders",
+    })),
+    ...inventory.map((item) => ({
+      key: item.id,
+      title: item.name,
+      description: item.sku
+        ? `SKU: ${item.sku} · ${item.stockStatus.replaceAll("_", " ")}`
+        : item.stockStatus.replaceAll("_", " "),
+      path: "/inventory",
+    })),
+  ];
+
+  function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" && results.length > 0) {
+      event.preventDefault();
+      setActiveResultIndex((current) =>
+        current < 0 ? 0 : (current + 1) % results.length,
+      );
+    }
+
+    if (event.key === "ArrowUp" && results.length > 0) {
+      event.preventDefault();
+      setActiveResultIndex((current) =>
+        current <= 0 ? results.length - 1 : current - 1,
+      );
+    }
+
+    if (event.key === "Enter" && activeResultIndex >= 0) {
+      event.preventDefault();
+      const selected = results[activeResultIndex];
+
+      if (selected) {
+        navigateTo(selected.path);
+      }
+    }
+  }
+
   function navigateTo(path: string) {
     const params = new URLSearchParams({ search: search.trim() });
     onClose();
@@ -150,12 +202,22 @@ export function GlobalSearch({
     description: string,
     path: string,
   ) {
+    const index = results.findIndex(
+      (result) => result.key === key && result.path === path,
+    );
+    const isActive = index === activeResultIndex;
+
     return (
       <button
         key={key}
+        id={`global-search-result-${index}`}
         type="button"
+        aria-current={isActive ? "true" : undefined}
+        onMouseEnter={() => setActiveResultIndex(index)}
         onClick={() => navigateTo(path)}
-        className="group flex h-[58px] w-full items-center justify-between gap-3 rounded-lg px-3 text-left transition-colors hover:bg-[#7955C8]/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7955C8]/30"
+        className={`group flex h-[58px] w-full items-center justify-between gap-3 rounded-lg px-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7955C8]/30 ${
+          isActive ? "bg-[#7955C8]/10" : "hover:bg-[#7955C8]/5"
+        }`}
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-slate-800 group-hover:text-[#6247AA]">
@@ -199,6 +261,8 @@ export function GlobalSearch({
       }}
     >
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="global-search-title"
@@ -215,9 +279,14 @@ export function GlobalSearch({
             ref={inputRef}
             type="text"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setActiveResultIndex(-1);
+            }}
+            onKeyDown={handleSearchKeyDown}
             placeholder="Search products, customers, orders..."
             aria-label="Search across your organization"
+            aria-keyshortcuts="ArrowDown ArrowUp Enter"
             className="h-[58px] min-w-0 flex-1 appearance-none border-0 bg-transparent text-sm text-slate-800 shadow-none outline-none ring-0 placeholder:text-slate-400 focus:!border-0 focus:!outline-none focus:!ring-0 focus:!shadow-none focus-visible:!outline-none focus-visible:!ring-0"
           />
 
@@ -238,6 +307,21 @@ export function GlobalSearch({
             <X size={16} />
           </button>
         </div>
+
+        <p
+          className="sr-only"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {!canSearch
+            ? "Enter at least two characters to search."
+            : isLoading
+              ? "Searching."
+              : hasError
+                ? `${totalResults} results available. Some results could not be loaded.`
+                : `${totalResults} ${totalResults === 1 ? "result" : "results"} found.`}
+        </p>
 
         <div className="max-h-[min(58vh,440px)] overflow-y-auto px-2 py-2">
           {search.trim().length < MIN_SEARCH_LENGTH && (

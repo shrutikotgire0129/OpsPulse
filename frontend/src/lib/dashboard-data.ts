@@ -16,32 +16,33 @@ export const navigation = [
   {
     label: "OVERVIEW",
     items: [
-      { name: "Dashboard", icon: LayoutDashboard, active: true },
-      { name: "Analytics", icon: Activity },
+      { name: "Dashboard", href: "/", icon: LayoutDashboard, active: true },
+      { name: "Analytics", href: "/#analytics", icon: Activity },
     ],
   },
   {
     label: "COMMERCE",
     items: [
-      { name: "Orders", icon: ShoppingCart },
-      { name: "Products", icon: Package },
-      { name: "Inventory", icon: Boxes },
-      { name: "Customers", icon: Users },
+      { name: "Orders", href: "/orders", icon: ShoppingCart },
+      { name: "Products", href: "/products", icon: Package },
+      { name: "Inventory", href: "/inventory", icon: Boxes },
+      { name: "Customers", href: "/customers", icon: Users },
     ],
   },
   {
     label: "MANAGEMENT",
     items: [
-      { name: "Payments", icon: CreditCard },
-      { name: "Reports", icon: Wallet },
-      { name: "Members", icon: UserCog },
-      { name: "Settings", icon: Settings },
+      { name: "Payments", href: "/payments", icon: CreditCard },
+      { name: "Reports", href: "/reports", icon: Wallet },
+      { name: "Members", href: "/members", icon: UserCog },
+      { name: "Settings", href: "/settings", icon: Settings },
     ],
   },
 ] satisfies {
   label: string;
   items: {
     name: string;
+    href: string;
     icon: LucideIcon;
     active?: boolean;
   }[];

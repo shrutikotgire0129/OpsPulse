@@ -12,6 +12,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { navigation } from "@/lib/dashboard-data";
 import { useAuth } from "@/lib/auth-context";
 import { useDialogAccessibility } from "@/hooks/use-dialog-accessibility";
+import Link from "next/link";
+import { useState, useEffect } from "react";
 
 interface AppSidebarProps {
   mobileOpen: boolean;
@@ -30,6 +32,18 @@ function getInitials(name: string): string {
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
   const pathname = usePathname();
+  const [currentHash, setCurrentHash] = useState("");
+
+  useEffect(() => {
+    const updateHash = () => setCurrentHash(window.location.hash);
+
+    updateHash();
+    window.addEventListener("hashchange", updateHash);
+
+    return () => {
+      window.removeEventListener("hashchange", updateHash);
+    };
+  }, []);
 
   const {
     user,
@@ -116,41 +130,47 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             </p>
 
             <div className="space-y-1">
-              {group.items.filter((item) => { const role = selectedOrganization?.role; if (item.name === "Members" || item.name === "Settings") return role === "OWNER" || role === "ADMIN"; if (role === "MEMBER") return item.name !== "Reports" && item.name !== "Payments"; return true; }).map((item) => {
-                const Icon = item.icon;
+              {group.items
+                .filter((item) => {
+                  const role = selectedOrganization?.role;
 
-                const href =
-                  item.name === "Dashboard"
-                    ? "/"
-                    : item.name === "Orders"
-                      ? "/orders"
-                      : item.name === "Products"
-                        ? "/products"
-                        : item.name === "Customers"
-                          ? "/customers"
-                          : item.name === "Inventory"
-                            ? "/inventory"
-                            : item.name === "Reports" ? "/reports" : item.name === "Payments" ? "/payments" : item.name === "Members" ? "/members" : item.name === "Settings" ? "/settings" : "#";
+                  if (item.name === "Members" || item.name === "Settings") {
+                    return role === "OWNER" || role === "ADMIN";
+                  }
 
-                const isActive = pathname === href && href !== "#";
+                  if (role === "MEMBER") {
+                    return item.name !== "Reports" && item.name !== "Payments";
+                  }
 
-                return (
-                  <a
-                    key={item.name}
-                    href={href}
-                    aria-current={isActive ? "page" : undefined}
-                    onClick={onNavigate}
-                    className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-colors ${
-                      isActive
-                        ? "bg-[#F1ECFA] text-[#7955C8]"
-                        : "text-slate-500 hover:bg-[#F8F7FA] hover:text-[#6247AA]"
-                    }`}
-                  >
-                    <Icon size={17} strokeWidth={1.8} />
-                    {item.name}
-                  </a>
-                );
-              })}
+                  return true;
+                })
+                .map((item) => {
+                  const Icon = item.icon;
+                  const isAnalytics = item.href === "/#analytics";
+                  const isActive = isAnalytics
+                    ? pathname === "/" && currentHash === "#analytics"
+                    : item.href === "/"
+                      ? pathname === "/" && currentHash !== "#analytics"
+                      : pathname === item.href ||
+                        pathname.startsWith(`${item.href}/`);
+
+                  return (
+                    <Link
+                      key={item.name}
+                      href={item.href}
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={onNavigate}
+                      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-colors ${
+                        isActive
+                          ? "bg-[#F1ECFA] text-[#7955C8]"
+                          : "text-slate-500 hover:bg-[#F8F7FA] hover:text-slate-800"
+                      }`}
+                    >
+                      <Icon size={17} strokeWidth={1.8} />
+                      {item.name}
+                    </Link>
+                  );
+                })}
             </div>
           </div>
         ))}

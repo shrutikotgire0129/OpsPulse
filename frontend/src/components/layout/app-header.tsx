@@ -64,20 +64,11 @@ export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
   const notificationPanelRef = useRef<HTMLDivElement>(null);
   const notificationButtonRef = useRef<HTMLButtonElement>(null);
 
-  const notificationsQuery = useNotifications(
-    organizationId,
-    userId,
-  );
+  const notificationsQuery = useNotifications(organizationId, userId);
 
-  const markReadMutation = useMarkNotificationRead(
-    organizationId,
-    userId,
-  );
+  const markReadMutation = useMarkNotificationRead(organizationId, userId);
 
-  const markAllMutation = useMarkAllNotificationsRead(
-    organizationId,
-    userId,
-  );
+  const markAllMutation = useMarkAllNotificationsRead(organizationId, userId);
 
   const notifications = notificationsQuery.data?.items ?? [];
   const unreadCount = notificationsQuery.data?.unreadCount ?? 0;
@@ -121,7 +112,10 @@ export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
     "/products": "Products",
     "/customers": "Customers",
     "/inventory": "Inventory",
+    "/payments": "Payments",
     "/reports": "Reports",
+    "/members": "Members",
+    "/settings": "Settings",
   };
 
   const pageTitle = pageTitles[pathname] ?? "OpsPulse";
@@ -163,6 +157,15 @@ export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
           <span className="truncate text-xs text-slate-400">
             Search anything...
           </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onSearchClick}
+          aria-label="Open global search"
+          className="flex size-9 items-center justify-center rounded-lg border border-border text-slate-600 transition hover:border-[#C9B9E8] hover:bg-[#F7F4FC] hover:text-[#7955C8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7955C8] focus-visible:ring-offset-2 md:hidden"
+        >
+          <Search size={17} />
         </button>
 
         <div className="relative" ref={notificationPanelRef}>
@@ -214,10 +217,7 @@ export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
 
                 <button
                   type="button"
-                  disabled={
-                    unreadCount === 0 ||
-                    markAllMutation.isPending
-                  }
+                  disabled={unreadCount === 0 || markAllMutation.isPending}
                   onClick={() => markAllMutation.mutate()}
                   className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold text-[#7955C8] transition hover:bg-[#F7F4FC] disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -270,9 +270,7 @@ export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
                       <li key={notification.id}>
                         <div
                           className={`flex gap-3 px-4 py-3 transition ${
-                            notification.readAt
-                              ? "bg-white"
-                              : "bg-[#FAF8FE]"
+                            notification.readAt ? "bg-white" : "bg-[#FAF8FE]"
                           }`}
                         >
                           <span
@@ -341,9 +339,7 @@ export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
           className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#F1ECFA] text-xs font-bold text-[#7955C8]"
         >
           <span aria-hidden="true">{initials}</span>
-          <span className="sr-only">
-            Signed in as {user?.name ?? "User"}
-          </span>
+          <span className="sr-only">Signed in as {user?.name ?? "User"}</span>
         </div>
       </div>
     </header>
