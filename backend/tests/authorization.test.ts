@@ -53,6 +53,7 @@ test("MANAGER can manage daily business operations but not administration", () =
     "reports:read",
     "payments:read",
     "refunds:read",
+    "support:read",
   ] as const;
 
   const denied = [
@@ -60,6 +61,7 @@ test("MANAGER can manage daily business operations but not administration", () =
     "refunds:create",
     "organization:manage",
     "members:manage",
+    "support:manage",
   ] as const;
 
   for (const permission of allowed) {
@@ -82,6 +84,7 @@ test("ANALYST has read-only analytics and reporting permissions", () => {
     "payments:read",
     "refunds:read",
     "reports:read",
+    "support:read",
   ] as const;
 
   for (const permission of allowed) {
@@ -102,6 +105,7 @@ test("MEMBER has limited read-only operational permissions", () => {
     "customers:read",
     "orders:read",
     "inventory:read",
+    "support:read",
   ] as const;
 
   for (const permission of allowed) {
@@ -119,4 +123,12 @@ test("unknown roles never receive permissions", () => {
   assert.equal(hasPermission("SUPER_ADMIN", "products:read"), false);
   assert.equal(hasPermission(null, "orders:read"), false);
   assert.equal(hasPermission(undefined, "analytics:read"), false);
+});
+
+test("only OWNER and ADMIN can manage organization support tickets", () => {
+  assert.equal(hasPermission("OWNER", "support:manage"), true);
+  assert.equal(hasPermission("ADMIN", "support:manage"), true);
+  assert.equal(hasPermission("MANAGER", "support:manage"), false);
+  assert.equal(hasPermission("ANALYST", "support:manage"), false);
+  assert.equal(hasPermission("MEMBER", "support:manage"), false);
 });

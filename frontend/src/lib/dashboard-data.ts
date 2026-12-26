@@ -1,8 +1,10 @@
-﻿import {
+import {
   Activity,
   Boxes,
   CreditCard,
+  CircleHelp,
   LayoutDashboard,
+  LifeBuoy,
   Package,
   Settings,
   ShoppingCart,
@@ -36,6 +38,13 @@ export const navigation = [
       { name: "Reports", href: "/reports", icon: Wallet },
       { name: "Members", href: "/members", icon: UserCog },
       { name: "Settings", href: "/settings", icon: Settings },
+    ],
+  },
+  {
+    label: "HELP & SUPPORT",
+    items: [
+      { name: "Help Center", href: "/help", icon: CircleHelp },
+      { name: "Support", href: "/support", icon: LifeBuoy },
     ],
   },
 ] satisfies {

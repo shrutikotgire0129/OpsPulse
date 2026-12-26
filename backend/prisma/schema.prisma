@@ -24,6 +24,36 @@ enum NotificationDeliveryStatus {
   FAILED
 }
 
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_ON_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum SupportTicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum SupportTicketCategory {
+  TECHNICAL
+  BILLING
+  ACCOUNT_ACCESS
+  FEATURE_REQUEST
+  OTHER
+}
+
+enum SupportTicketEventType {
+  CREATED
+  ASSIGNED
+  STATUS_CHANGED
+  PRIORITY_CHANGED
+}
+
 enum UserStatus {
   ACTIVE
   INACTIVE
@@ -90,6 +120,10 @@ model User {
   invitations    Invitation[]    @relation("InvitationCreator")
   stockMovements StockMovement[]
   notifications   Notification[]
+  supportTicketsRequested SupportTicket[]        @relation("SupportTicketRequester")
+  supportTicketsAssigned  SupportTicket[]        @relation("SupportTicketAssignee")
+  supportTicketMessages   SupportTicketMessage[]
+  supportTicketEvents     SupportTicketEvent[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -119,6 +153,7 @@ model Organization {
   inventoryItems InventoryItem[]
   stockMovements StockMovement[]
   notifications   Notification[]
+  supportTickets SupportTicket[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -658,4 +693,69 @@ model NotificationOutbox {
 
   @@index([status, availableAt, createdAt])
   @@index([status, lockedAt])
+}
+
+model SupportTicket {
+  id             String @id @default(cuid())
+  organizationId String
+  requesterId    String
+  assigneeId     String?
+
+  subject     String                  @db.VarChar(200)
+  description String                 @db.Text
+  category    SupportTicketCategory  @default(OTHER)
+  priority    SupportTicketPriority  @default(NORMAL)
+  status      SupportTicketStatus    @default(OPEN)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requester    User         @relation("SupportTicketRequester", fields: [requesterId], references: [id], onDelete: Restrict)
+  assignee     User?        @relation("SupportTicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  messages SupportTicketMessage[]
+  events   SupportTicketEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  resolvedAt DateTime?
+
+  @@unique([id, organizationId])
+  @@index([organizationId, requesterId, createdAt])
+  @@index([organizationId, status, priority, createdAt])
+  @@index([organizationId, assigneeId, status])
+}
+
+model SupportTicketMessage {
+  id             String @id @default(cuid())
+  ticketId       String
+  organizationId String
+  authorId       String
+  body           String @db.Text
+  isStaffReply   Boolean @default(false)
+
+  ticket SupportTicket @relation(fields: [ticketId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  author User          @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, organizationId, createdAt])
+  @@index([authorId, createdAt])
+}
+
+model SupportTicketEvent {
+  id             String @id @default(cuid())
+  ticketId       String
+  organizationId String
+  actorId        String?
+  type           SupportTicketEventType
+  fromValue      String? @db.VarChar(100)
+  toValue        String? @db.VarChar(100)
+  note           String? @db.Text
+
+  ticket SupportTicket @relation(fields: [ticketId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  actor  User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, organizationId, createdAt])
+  @@index([organizationId, type, createdAt])
 }

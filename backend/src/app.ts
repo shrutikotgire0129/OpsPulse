@@ -26,6 +26,7 @@ import { paymentRouter } from "./modules/payments/payment.routes.js";
 import { razorpayWebhookRouter } from "./modules/payments/razorpay-webhook.routes.js";
 import { productRouter } from "./modules/products/product.routes.js";
 import { reportsRouter } from "./modules/reports/reports.routes.js";
+import { supportRouter } from "./modules/support/support.routes.js";
 
 const app: Express = express();
 
@@ -79,6 +80,7 @@ app.use(
   ...businessApiMiddleware,
   organizationsRouter,
 );
+app.use("/api/v1/support", ...businessApiMiddleware, supportRouter);
 
 // 404 and centralized error handling must remain last
 app.use(notFoundHandler);

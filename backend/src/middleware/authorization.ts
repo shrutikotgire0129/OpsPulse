@@ -31,14 +31,13 @@ export const PERMISSIONS = [
   "reports:read",
   "organization:manage",
   "members:manage",
+  "support:read",
+  "support:manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
 
-const ROLE_PERMISSIONS: Record<
-  OrganizationRole,
-  readonly Permission[]
-> = {
+const ROLE_PERMISSIONS: Record<OrganizationRole, readonly Permission[]> = {
   OWNER: PERMISSIONS,
 
   ADMIN: PERMISSIONS,
@@ -58,6 +57,7 @@ const ROLE_PERMISSIONS: Record<
     "reports:read",
     "payments:read",
     "refunds:read",
+    "support:read",
   ],
 
   ANALYST: [
@@ -70,6 +70,7 @@ const ROLE_PERMISSIONS: Record<
     "payments:read",
     "refunds:read",
     "reports:read",
+    "support:read",
   ],
 
   MEMBER: [
@@ -78,22 +79,17 @@ const ROLE_PERMISSIONS: Record<
     "customers:read",
     "orders:read",
     "inventory:read",
+    "support:read",
   ],
 };
 
-export function isOrganizationRole(
-  value: unknown,
-): value is OrganizationRole {
+export function isOrganizationRole(value: unknown): value is OrganizationRole {
   return (
-    typeof value === "string" &&
-    MEMBERSHIP_ROLES.some((role) => role === value)
+    typeof value === "string" && MEMBERSHIP_ROLES.some((role) => role === value)
   );
 }
 
-export function hasPermission(
-  role: unknown,
-  permission: Permission,
-): boolean {
+export function hasPermission(role: unknown, permission: Permission): boolean {
   if (!isOrganizationRole(role)) {
     return false;
   }

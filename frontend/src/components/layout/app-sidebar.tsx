@@ -2,8 +2,6 @@
 
 import {
   ChevronDown,
-  CircleHelp,
-  LifeBuoy,
   LogOut,
   X,
   Zap,
@@ -177,27 +175,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       <div className="shrink-0 border-t border-border p-3">
-        <div className="space-y-1">
-          <a
-            href="#help"
-            onClick={onNavigate}
-            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium text-slate-500 hover:bg-[#F8F7FA]"
-          >
-            <CircleHelp size={17} />
-            Help center
-          </a>
-
-          <a
-            href="#support"
-            onClick={onNavigate}
-            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium text-slate-500 hover:bg-[#F8F7FA]"
-          >
-            <LifeBuoy size={17} />
-            Support
-          </a>
-        </div>
-
-        <div className="mt-3 flex items-center gap-3 border-t border-border px-2 pt-4">
+        <div className="flex items-center gap-3 px-2 pt-1">
           <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-700">
             {initials}
           </div>
