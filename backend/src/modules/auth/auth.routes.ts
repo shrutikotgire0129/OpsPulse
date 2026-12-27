@@ -8,6 +8,7 @@ import {
   logoutController,
   registerController,
   sessionController,
+  updateProfileController,
 } from "./auth.controller.js";
 import {
   acceptOrganizationInvitationController,
@@ -17,7 +18,11 @@ import {
   acceptInvitationSchema,
   registerInvitationSchema,
 } from "../organizations/invitations.schema.js";
-import { loginSchema, registerSchema } from "./auth.schema.js";
+import {
+  loginSchema,
+  registerSchema,
+  updateProfileSchema,
+} from "./auth.schema.js";
 
 const authRouter: ExpressRouter = Router();
 
@@ -41,5 +46,12 @@ authRouter.post(
 authRouter.post("/logout", authenticateSession, logoutController);
 
 authRouter.get("/session", authenticateSession, sessionController);
+
+authRouter.patch(
+  "/profile",
+  authenticateSession,
+  validateBody(updateProfileSchema),
+  updateProfileController,
+);
 
 export { authRouter };

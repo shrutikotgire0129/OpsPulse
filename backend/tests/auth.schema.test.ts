@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { registerSchema } from "../src/modules/auth/auth.schema.js";
+import { registerSchema, updateProfileSchema } from "../src/modules/auth/auth.schema.js";
 
 const validInput = {
   name: "Shruti",
@@ -79,6 +79,44 @@ test("Unexpected registration fields are rejected", () => {
     ...validInput,
     role: "OWNER",
   });
+
+  assert.equal(result.success, false);
+});
+
+test("Profile update accepts and trims a valid name", () => {
+  const result = updateProfileSchema.safeParse({ name: "  Updated User  " });
+
+  assert.equal(result.success, true);
+
+  if (result.success) {
+    assert.equal(result.data.name, "Updated User");
+  }
+});
+
+test("Profile update rejects names shorter than 2 characters", () => {
+  const result = updateProfileSchema.safeParse({ name: "A" });
+
+  assert.equal(result.success, false);
+});
+
+test("Profile update rejects names longer than 100 characters", () => {
+  const result = updateProfileSchema.safeParse({ name: "A".repeat(101) });
+
+  assert.equal(result.success, false);
+});
+
+test("Profile update rejects unexpected fields", () => {
+  const result = updateProfileSchema.safeParse({
+    name: "Updated User",
+    email: "changed@example.com",
+    role: "OWNER",
+  });
+
+  assert.equal(result.success, false);
+});
+
+test("Profile update rejects a missing name", () => {
+  const result = updateProfileSchema.safeParse({});
 
   assert.equal(result.success, false);
 });

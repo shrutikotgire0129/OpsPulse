@@ -4,7 +4,7 @@ import { ApiError } from "../../lib/http/api-error.js";
 import { prisma } from "../../lib/prisma.js";
 import { hashPassword, verifyPassword } from "./password.js";
 
-import type { RegisterInput } from "./auth.schema.js";
+import type { RegisterInput, UpdateProfileInput } from "./auth.schema.js";
 import {
   generateSessionToken,
   getSessionExpiry,
@@ -250,6 +250,34 @@ export async function loginUser(input: LoginInput) {
     },
     organizations,
   };
+}
+
+export async function updateUserProfile(
+  userId: string,
+  input: UpdateProfileInput,
+) {
+  const updated = await prisma.user.updateMany({
+    where: {
+      id: userId,
+      status: "ACTIVE",
+    },
+    data: {
+      name: input.name,
+    },
+  });
+
+  if (updated.count !== 1) {
+    throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
+  }
+
+  return prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+    },
+  });
 }
 
 export async function getCurrentSession(userId: string, sessionId: string) {

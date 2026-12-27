@@ -334,6 +334,106 @@ test("Authentication registration HTTP API", async (t) => {
           assert.equal(JSON.stringify(payload).includes("passwordHash"), false);
         },
       );
+
+      await t.test(
+        "rejects unauthenticated profile updates with HTTP 401",
+        async () => {
+          const response = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              Origin: new URL(env.FRONTEND_URL).origin,
+            },
+            body: JSON.stringify({ name: "Unauthorized Update" }),
+          });
+
+          const payload = await response.json();
+
+          assert.equal(response.status, 401);
+          assert.equal(payload.success, false);
+        },
+      );
+
+      await t.test(
+        "rejects invalid profile update fields with HTTP 400",
+        async () => {
+          assert.ok(sessionCookie);
+
+          const invalidInputs = [
+            { name: "A" },
+            { name: "A".repeat(101) },
+            { name: "Valid Name", email: "changed@example.com" },
+          ];
+
+          for (const input of invalidInputs) {
+            const response = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+              method: "PATCH",
+              headers: {
+                "Content-Type": "application/json",
+                Origin: new URL(env.FRONTEND_URL).origin,
+                Cookie: sessionCookie,
+              },
+              body: JSON.stringify(input),
+            });
+
+            const payload = await response.json();
+
+            assert.equal(response.status, 400);
+            assert.equal(payload.success, false);
+            assert.equal(payload.error.code, "VALIDATION_ERROR");
+          }
+        },
+      );
+
+      await t.test(
+        "updates only the authenticated user's name and returns a safe profile",
+        async () => {
+          assert.ok(sessionCookie);
+
+          const response = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              Origin: new URL(env.FRONTEND_URL).origin,
+              Cookie: sessionCookie,
+            },
+            body: JSON.stringify({ name: "  Updated API User  " }),
+          });
+
+          const payload = await response.json();
+
+          assert.equal(response.status, 200);
+          assert.equal(payload.success, true);
+          assert.equal(payload.data.id, userIds[0]);
+          assert.equal(payload.data.name, "Updated API User");
+          assert.equal(payload.data.email, email);
+          assert.deepEqual(
+            Object.keys(payload.data).sort(),
+            ["email", "id", "name"],
+          );
+
+          const storedUser = await prisma.user.findUnique({
+            where: { id: userIds[0] },
+            select: { name: true, email: true },
+          });
+
+          assert.equal(storedUser?.name, "Updated API User");
+          assert.equal(storedUser?.email, email);
+
+          const sessionResponse = await fetch(
+            `${baseUrl}/api/v1/auth/session`,
+            {
+              headers: { Cookie: sessionCookie },
+            },
+          );
+
+          const sessionPayload = await sessionResponse.json();
+
+          assert.equal(sessionResponse.status, 200);
+          assert.equal(sessionPayload.data.user.name, "Updated API User");
+          assert.equal(sessionPayload.data.user.email, email);
+        },
+      );
     });
   } finally {
     // Delete only records created by this test run.

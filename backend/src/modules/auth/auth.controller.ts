@@ -1,17 +1,23 @@
 import type { RequestHandler } from "express";
 
+import { ApiError } from "../../lib/http/api-error.js";
 import { sendSuccess } from "../../lib/http/api-response.js";
 import {
   getCurrentSession,
   logoutUser,
   loginUser,
   registerUser,
+  updateUserProfile,
 } from "./auth.service.js";
 import { SESSION_COOKIE_NAME } from "./session.js";
 import { getSessionCookieOptions } from "./session-cookie.js";
 import { disconnectSessionSockets } from "../../sockets/index.js";
 
-import type { LoginInput, RegisterInput } from "./auth.schema.js";
+import type {
+  LoginInput,
+  RegisterInput,
+  UpdateProfileInput,
+} from "./auth.schema.js";
 
 interface AuthenticatedSessionContext {
   id: string;
@@ -43,6 +49,21 @@ export const loginController: RequestHandler = async (req, res) => {
     },
     200,
   );
+};
+
+export const updateProfileController: RequestHandler = async (req, res) => {
+  const authenticatedUser = res.locals.authenticatedUser as
+    | AuthenticatedSessionContext
+    | undefined;
+
+  if (!authenticatedUser) {
+    throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
+  }
+
+  const input = req.body as UpdateProfileInput;
+  const result = await updateUserProfile(authenticatedUser.id, input);
+
+  return sendSuccess(res, result, 200);
 };
 
 export const sessionController: RequestHandler = async (_req, res) => {
