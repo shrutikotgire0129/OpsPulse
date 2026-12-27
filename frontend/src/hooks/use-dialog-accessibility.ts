@@ -40,6 +40,9 @@ export function useDialogAccessibility<T extends HTMLElement = HTMLElement>({
 
     const activeDialog: T = dialog;
     const previouslyFocused = document.activeElement;
+    const previousBodyOverflow = document.body.style.overflow;
+
+    document.body.style.overflow = "hidden";
 
     function getFocusableElements(): HTMLElement[] {
       return Array.from(
@@ -106,6 +109,8 @@ export function useDialogAccessibility<T extends HTMLElement = HTMLElement>({
     return () => {
       activeDialog.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("focusin", handleFocusIn);
+
+      document.body.style.overflow = previousBodyOverflow;
 
       if (
         previouslyFocused instanceof HTMLElement &&

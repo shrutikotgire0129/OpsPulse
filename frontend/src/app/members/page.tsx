@@ -6,6 +6,7 @@ import { AlertCircle, Copy, Mail, RefreshCw, Shield, UserMinus, Users, X } from 
 
 import { AppShell } from "@/components/layout/app-shell";
 import { DataFetchState } from "@/components/shared/data-fetch-state";
+import { useDialogAccessibility } from "@/hooks/use-dialog-accessibility";
 import {
   useCreateOrganizationInvitation,
   useOrganizationInvitations,
@@ -42,6 +43,11 @@ function MembersContent() {
   const [notice, setNotice] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [memberToRemove, setMemberToRemove] = useState<{ id: string; name: string } | null>(null);
+  const removeMemberDialogRef = useDialogAccessibility<HTMLElement>({
+    onClose: () => setMemberToRemove(null),
+    canClose: !removeMember.isPending,
+    enabled: memberToRemove !== null,
+  });
 
   function clearFeedback() {
     setNotice("");
@@ -116,17 +122,17 @@ function MembersContent() {
   }
 
   if (!canManage) {
-    return <section className="rounded-xl border border-amber-200 bg-amber-50 p-5"><h2 className="font-semibold text-amber-900">Access restricted</h2><p className="mt-1 text-sm text-amber-800">Only organization owners and administrators can manage members and invitations.</p></section>;
+    return <main className="mx-auto max-w-[1600px] space-y-7 px-5 py-7 sm:px-8 sm:py-8"><section className="rounded-xl border border-amber-200 bg-amber-50 p-5"><h2 className="font-semibold text-amber-900">Access restricted</h2><p className="mt-1 text-sm text-amber-800">Only organization owners and administrators can manage members and invitations.</p></section></main>;
   }
 
   if (membersQuery.isPending || membersQuery.isError) {
-    return <DataFetchState status={membersQuery.isPending ? "loading" : "error"} variant="standard" loadingMessage="Loading organization members..." errorTitle="Unable to load members" errorMessage="The member list could not be retrieved. Please try again." errorIcon={<AlertCircle size={22} />} onRetry={() => void membersQuery.refetch()} />;
+    return <main className="mx-auto max-w-[1600px] space-y-7 px-5 py-7 sm:px-8 sm:py-8"><DataFetchState status={membersQuery.isPending ? "loading" : "error"} variant="standard" loadingMessage="Loading organization members..." errorTitle="Unable to load members" errorMessage="The member list could not be retrieved. Please try again." errorIcon={<AlertCircle size={22} />} onRetry={() => void membersQuery.refetch()} /></main>;
   }
 
   const members = membersQuery.data;
 
   return (
-    <div className="space-y-7">
+    <main className="mx-auto max-w-[1600px] space-y-7 px-5 py-7 sm:px-8 sm:py-8">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Members</h1>
         <p className="mt-1 text-sm text-slate-500">Manage organization access, roles, and invitations.</p>
@@ -191,7 +197,7 @@ function MembersContent() {
           <div className="divide-y divide-slate-100">
             {invitationsQuery.data.map((invitation) => (
               <div key={invitation.id} className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
-                <div><p className="font-medium text-slate-900">{invitation.email}</p><p className="mt-1 text-xs text-slate-500">{invitation.role} � Expires {new Date(invitation.expiresAt).toLocaleDateString()}</p></div>
+                <div><p className="font-medium text-slate-900">{invitation.email}</p><p className="mt-1 text-xs text-slate-500">{invitation.role} — Expires {new Date(invitation.expiresAt).toLocaleDateString()}</p></div>
                 <div className="flex items-center gap-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${invitation.status === "PENDING" ? "bg-amber-50 text-amber-700" : invitation.status === "ACCEPTED" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{invitation.status}</span>{invitation.status === "PENDING" && <button type="button" onClick={() => void handleRevokeInvitation(invitation.id)} disabled={revokeInvitation.isPending} className="text-sm font-medium text-rose-700 hover:text-rose-900 disabled:opacity-50">Revoke</button>}</div>
               </div>
             ))}
@@ -202,13 +208,13 @@ function MembersContent() {
 
       {memberToRemove && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !removeMember.isPending) setMemberToRemove(null); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="remove-member-title" className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
+          <section ref={removeMemberDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="remove-member-title" className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between"><div><h2 id="remove-member-title" className="text-lg font-semibold text-slate-900">Remove organization member?</h2><p className="mt-2 text-sm text-slate-600">This removes {memberToRemove.name} from this organization only. Their global OpsPulse account will remain intact.</p></div><button type="button" aria-label="Close dialog" disabled={removeMember.isPending} onClick={() => setMemberToRemove(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><X size={18} /></button></div>
             <div className="mt-6 flex justify-end gap-3"><button type="button" disabled={removeMember.isPending} onClick={() => setMemberToRemove(null)} className="h-10 rounded-lg border border-slate-200 px-4 text-sm font-medium text-slate-700">Cancel</button><button type="button" disabled={removeMember.isPending} onClick={() => void handleRemoveMember()} className="h-10 rounded-lg bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50">{removeMember.isPending ? "Removing..." : "Remove member"}</button></div>
           </section>
         </div>
       )}
-    </div>
+    </main>
   );
 }
 
