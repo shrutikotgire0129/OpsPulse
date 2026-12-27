@@ -287,7 +287,7 @@ export function GlobalSearch({
             placeholder="Search products, customers, orders..."
             aria-label="Search across your organization"
             aria-keyshortcuts="ArrowDown ArrowUp Enter"
-            className="h-[58px] min-w-0 flex-1 appearance-none border-0 bg-transparent text-sm text-slate-800 shadow-none outline-none ring-0 placeholder:text-slate-400 focus:!border-0 focus:!outline-none focus:!ring-0 focus:!shadow-none focus-visible:!outline-none focus-visible:!ring-0"
+            className="h-[58px] min-w-0 flex-1 appearance-none border-0 bg-transparent text-sm text-slate-800 shadow-none outline-none ring-0 placeholder:text-slate-400 focus:!border-0 focus:!ring-0 focus:!shadow-none focus-visible:!outline-2 focus-visible:!outline-solid focus-visible:!outline-[#7955C8] focus-visible:!outline-offset-2"
           />
 
           {isLoading && (

@@ -21,10 +21,6 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-vi.mock("@/hooks/use-dialog-accessibility", () => ({
-  useDialogAccessibility: () => ({ current: null }),
-}));
-
 const organization = {
   id: "org-123",
   name: "OpsPulse Demo",
@@ -62,11 +58,20 @@ function setupSidebar(role: string, pathname = "/") {
 }
 
 beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue({
+    0: {} as DOMRect,
+    length: 1,
+    item: (index: number) => (index === 0 ? ({} as DOMRect) : null),
+    [Symbol.iterator]: function* () {
+      yield {} as DOMRect;
+    },
+  } as DOMRectList);
   vi.clearAllMocks();
 });
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 describe("AppSidebar", () => {
@@ -151,5 +156,43 @@ describe("AppSidebar", () => {
     });
 
     expect(selectOrganization).toHaveBeenCalledWith("org-456");
+  });
+
+  it("restores desktop navigation scroll position after remounting", () => {
+    const firstRender = setupSidebar("OWNER");
+    const firstNav = screen.getByRole("navigation");
+
+    firstNav.scrollTop = 120;
+    fireEvent.scroll(firstNav);
+    firstRender.unmount();
+
+    setupSidebar("OWNER", "/settings");
+
+    expect(screen.getByRole("navigation")).toHaveProperty("scrollTop", 120);
+  });
+
+  it("opens an accessible mobile navigation dialog and closes it with Escape", () => {
+    const onClose = vi.fn();
+
+    mockUseAuth.mockReturnValue({
+      user,
+      organizations: [organization],
+      selectedOrganization: organization,
+      selectOrganization: vi.fn(),
+      logout: vi.fn(),
+    });
+    mockUsePathname.mockReturnValue("/");
+
+    render(<AppSidebar mobileOpen onClose={onClose} />);
+
+    const dialog = screen.getByRole("dialog", { name: "Mobile navigation" });
+
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(document.activeElement).toBeInstanceOf(HTMLElement);
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

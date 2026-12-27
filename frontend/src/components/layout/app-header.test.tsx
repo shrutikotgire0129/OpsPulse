@@ -1,4 +1,4 @@
-﻿import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -58,10 +58,7 @@ const notifications = [
   },
 ];
 
-function notificationResponse(
-  items = notifications,
-  unreadCount = 1,
-) {
+function notificationResponse(items = notifications, unreadCount = 1) {
   return {
     items,
     unreadCount,
@@ -75,18 +72,11 @@ function notificationResponse(
 }
 
 function renderHeader() {
-  return render(
-    <AppHeader
-      onMenuClick={vi.fn()}
-      onSearchClick={vi.fn()}
-    />,
-  );
+  return render(<AppHeader onMenuClick={vi.fn()} onSearchClick={vi.fn()} />);
 }
 
 function openNotifications() {
-  fireEvent.click(
-    screen.getByRole("button", { name: /notifications/i }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: /notifications/i }));
 }
 
 beforeEach(() => {
@@ -142,6 +132,19 @@ describe("AppHeader notifications", () => {
     expect(screen.getByText("Test Organization")).toBeTruthy();
   });
 
+  it("shows Analytics for the dashboard analytics hash and Dashboard after it is cleared", () => {
+    window.history.replaceState(null, "", "/#analytics");
+
+    renderHeader();
+
+    expect(screen.getByText("Analytics")).toBeTruthy();
+
+    window.history.replaceState(null, "", "/");
+    fireEvent(window, new HashChangeEvent("hashchange"));
+
+    expect(screen.getByText("Dashboard")).toBeTruthy();
+  });
+
   it("renders the unread count and accessible notification button label", () => {
     renderHeader();
 
@@ -183,9 +186,7 @@ describe("AppHeader notifications", () => {
 
     renderHeader();
 
-    expect(
-      screen.getByRole("button", { name: "Notifications" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Notifications" })).toBeTruthy();
 
     expect(screen.queryByText("0")).toBeNull();
   });
@@ -195,12 +196,11 @@ describe("AppHeader notifications", () => {
 
     openNotifications();
 
-    expect(
-      screen.getByRole("dialog", { name: "Notifications" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Notifications" })).toBeTruthy();
 
     expect(
-      screen.getByRole("button", { name: "Notifications, 1 unread" })
+      screen
+        .getByRole("button", { name: "Notifications, 1 unread" })
         .getAttribute("aria-expanded"),
     ).toBe("true");
   });
@@ -210,9 +210,7 @@ describe("AppHeader notifications", () => {
     openNotifications();
 
     expect(screen.getByText("New order created")).toBeTruthy();
-    expect(
-      screen.getByText("Order ORD-1001 has been created."),
-    ).toBeTruthy();
+    expect(screen.getByText("Order ORD-1001 has been created.")).toBeTruthy();
     expect(screen.getByText("Inventory adjusted")).toBeTruthy();
 
     expect(
@@ -253,9 +251,9 @@ describe("AppHeader notifications", () => {
     renderHeader();
     openNotifications();
 
-    expect(
-      screen.getByRole("alert").textContent,
-    ).toContain("Unable to load notifications.");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Unable to load notifications.",
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
@@ -298,9 +296,7 @@ describe("AppHeader notifications", () => {
     renderHeader();
     openNotifications();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Mark all read" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
 
     expect(markAllMutateMock).toHaveBeenCalledTimes(1);
   });
@@ -340,15 +336,11 @@ describe("AppHeader notifications", () => {
     renderHeader();
     openNotifications();
 
-    expect(
-      screen.getByRole("dialog", { name: "Notifications" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Notifications" })).toBeTruthy();
 
     fireEvent.mouseDown(document.body);
 
-    expect(
-      screen.queryByRole("dialog", { name: "Notifications" }),
-    ).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull();
   });
 
   it("closes the panel on Escape and restores focus to the notification button", () => {
@@ -362,9 +354,7 @@ describe("AppHeader notifications", () => {
 
     fireEvent.keyDown(document, { key: "Escape" });
 
-    expect(
-      screen.queryByRole("dialog", { name: "Notifications" }),
-    ).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull();
 
     expect(document.activeElement).toBe(notificationButton);
   });
@@ -373,13 +363,9 @@ describe("AppHeader notifications", () => {
     renderHeader();
     openNotifications();
 
-    fireEvent.mouseDown(
-      screen.getByRole("heading", { name: "Notifications" }),
-    );
+    fireEvent.mouseDown(screen.getByRole("heading", { name: "Notifications" }));
 
-    expect(
-      screen.getByRole("dialog", { name: "Notifications" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Notifications" })).toBeTruthy();
   });
 
   it("closes the panel when the notification button is clicked again", () => {
@@ -390,8 +376,32 @@ describe("AppHeader notifications", () => {
       screen.getByRole("button", { name: "Notifications, 1 unread" }),
     );
 
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull();
+  });
+
+  it("moves keyboard focus to the notification heading when the panel opens", () => {
+    renderHeader();
+
+    openNotifications();
+
     expect(
-      screen.queryByRole("dialog", { name: "Notifications" }),
-    ).toBeNull();
+      screen.getByRole("heading", { name: "Notifications" }),
+    ).toHaveFocus();
+  });
+
+  it("constrains the notification panel width for narrow viewports", () => {
+    renderHeader();
+    openNotifications();
+
+    const panel = screen.getByRole("dialog", {
+      name: "Notifications",
+    });
+
+    expect(panel).toHaveClass(
+      "absolute",
+      "right-0",
+      "w-[min(360px,calc(100vw-32px))]",
+      "max-h-[min(520px,calc(100vh-100px))]",
+    );
   });
 });

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   Bell,
@@ -56,6 +56,18 @@ function getUnreadLabel(count: number): string {
 export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
   const pathname = usePathname();
   const { user, selectedOrganization } = useAuth();
+  const [currentHash, setCurrentHash] = useState("");
+
+  useEffect(() => {
+    const updateHash = () => setCurrentHash(window.location.hash);
+
+    updateHash();
+    window.addEventListener("hashchange", updateHash);
+
+    return () => {
+      window.removeEventListener("hashchange", updateHash);
+    };
+  }, []);
 
   const organizationId = selectedOrganization?.id ?? "";
   const userId = user?.id ?? "";
@@ -63,6 +75,7 @@ export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notificationPanelRef = useRef<HTMLDivElement>(null);
   const notificationButtonRef = useRef<HTMLButtonElement>(null);
+  const notificationHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const notificationsQuery = useNotifications(organizationId, userId);
 
@@ -77,6 +90,8 @@ export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
     if (!notificationsOpen) {
       return;
     }
+
+    notificationHeadingRef.current?.focus();
 
     function handlePointerDown(event: MouseEvent) {
       const target = event.target;
@@ -118,7 +133,10 @@ export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
     "/settings": "Settings",
   };
 
-  const pageTitle = pageTitles[pathname] ?? "OpsPulse";
+  const pageTitle =
+    pathname === "/" && currentHash === "#analytics"
+      ? "Analytics"
+      : pageTitles[pathname] ?? "OpsPulse";
   const initials = user ? getInitials(user.name) : "U";
 
   return (
@@ -205,7 +223,11 @@ export function AppHeader({ onMenuClick, onSearchClick }: AppHeaderProps) {
             >
               <div className="flex items-center justify-between border-b border-border px-4 py-3">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <h2
+                    ref={notificationHeadingRef}
+                    tabIndex={-1}
+                    className="text-sm font-semibold text-slate-900"
+                  >
                     Notifications
                   </h2>
                   <p className="mt-0.5 text-xs text-slate-500">

@@ -153,6 +153,16 @@ describe("GlobalSearch", () => {
         name: "Search across your organization",
       }),
     ).toHaveFocus();
+    expect(
+      screen.getByRole("textbox", {
+        name: "Search across your organization",
+      }),
+    ).toHaveClass(
+      "focus-visible:!outline-2",
+      "focus-visible:!outline-solid",
+      "focus-visible:!outline-[#7955C8]",
+      "focus-visible:!outline-offset-2",
+    );
   });
 
   it("shows the minimum search length guidance without making API requests", () => {

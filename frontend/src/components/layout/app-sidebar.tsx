@@ -4,14 +4,17 @@ import {
   ChevronDown,
   LogOut,
   X,
-  Zap,
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { navigation } from "@/lib/dashboard-data";
 import { useAuth } from "@/lib/auth-context";
 import { useDialogAccessibility } from "@/hooks/use-dialog-accessibility";
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
+import Image from "next/image";
+import appIcon from "@/app/icon.png";
+
+let desktopSidebarScrollTop = 0;
 
 interface AppSidebarProps {
   mobileOpen: boolean;
@@ -27,7 +30,14 @@ function getInitials(name: string): string {
     .join("");
 }
 
-function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
+function SidebarContent({ onNavigate, persistScroll = false }: { onNavigate?: () => void; persistScroll?: boolean }) {
+  const navRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    if (persistScroll && navRef.current) {
+      navRef.current.scrollTop = desktopSidebarScrollTop;
+    }
+  }, [persistScroll]);
   const router = useRouter();
   const pathname = usePathname();
   const [currentHash, setCurrentHash] = useState("");
@@ -69,7 +79,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
     <>
       <div className="flex h-[72px] shrink-0 items-center gap-3 border-b border-border px-6">
         <div className="flex size-9 items-center justify-center rounded-xl bg-primary text-white">
-          <Zap size={21} fill="currentColor" />
+          <Image src={appIcon} alt="OpsPulse logo" width={24} height={24} priority />
         </div>
         <div>
           <p className="text-[17px] font-bold tracking-tight text-slate-900">
@@ -120,7 +130,15 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </div>
       </div>
 
-      <nav className="flex-1 space-y-7 overflow-y-auto px-3 py-6">
+      <nav
+        ref={navRef}
+        onScroll={(event) => {
+          if (persistScroll) {
+            desktopSidebarScrollTop = event.currentTarget.scrollTop;
+          }
+        }}
+        className="flex-1 space-y-7 overflow-y-auto px-3 py-6"
+      >
         {navigation.map((group) => (
           <div key={group.label}>
             <p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.13em] text-slate-400">
@@ -246,7 +264,7 @@ export function AppSidebar({ mobileOpen, onClose }: AppSidebarProps) {
   return (
     <>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col border-r border-border bg-white lg:flex">
-        <SidebarContent />
+        <SidebarContent persistScroll />
       </aside>
 
       {mobileOpen && <MobileNavigationDialog onClose={onClose} />}
