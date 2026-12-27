@@ -293,7 +293,7 @@ function SupportContent() {
     selectedTicket?.status === "RESOLVED";
 
   return (
-    <div className="space-y-6">
+    <main className="mx-auto max-w-[1600px] space-y-7 px-5 py-7 sm:px-8 sm:py-8">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
@@ -882,7 +882,7 @@ function SupportContent() {
           ) : null}
         </section>
       )}
-    </div>
+    </main>
   );
 }
 

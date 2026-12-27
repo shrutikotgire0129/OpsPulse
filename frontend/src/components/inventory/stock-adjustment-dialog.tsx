@@ -374,17 +374,22 @@ export function StockAdjustmentDialog({
               }}
               placeholder={type === "ADJUSTMENT" ? "e.g. 5 or -2" : "e.g. 10"}
               disabled={submitting}
+              aria-invalid={Boolean(quantityError && quantity.length > 0)}
+              aria-describedby={[
+                "adjustment-quantity-help",
+                quantityError && quantity.length > 0 ? "adjustment-quantity-error" : null,
+              ].filter(Boolean).join(" ")}
               className={INPUT_CLASS}
             />
 
-            <p className="mt-1.5 text-xs text-slate-400">
+            <p id="adjustment-quantity-help" className="mt-1.5 text-xs text-slate-400">
               {type === "ADJUSTMENT"
                 ? "Use a positive value to increase stock or a negative value to decrease it."
                 : "Enter a positive quantity. The movement type determines whether stock increases or decreases."}
             </p>
 
             {quantityError && quantity.length > 0 && (
-              <p className="mt-1 text-xs text-red-600">{quantityError}</p>
+              <p id="adjustment-quantity-error" className="mt-1 text-xs text-red-600">{quantityError}</p>
             )}
           </div>
 

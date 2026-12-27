@@ -813,6 +813,7 @@ function CreateProductDialog({
               </label>
               <select
                 id="product-category"
+                aria-describedby={categoriesError ? "product-category-error" : undefined}
                 value={categoryId}
                 onChange={(event) => setCategoryId(event.target.value)}
                 disabled={categoriesLoading || Boolean(categoriesError)}
@@ -834,7 +835,7 @@ function CreateProductDialog({
 
               {categoriesError && (
                 <div className="mt-1 flex items-center justify-between gap-2">
-                  <p className="text-xs text-red-600">{categoriesError}</p>
+                  <p id="product-category-error" className="text-xs text-red-600">{categoriesError}</p>
                   <button
                     type="button"
                     onClick={onRetryCategories}
@@ -1122,6 +1123,7 @@ function EditProductDialog({
               </label>
               <select
                 id="edit-product-category"
+                aria-describedby={categoriesError ? "edit-product-category-error" : undefined}
                 value={categoryId}
                 onChange={(event) => setCategoryId(event.target.value)}
                 disabled={categoriesLoading || Boolean(categoriesError)}
@@ -1143,7 +1145,7 @@ function EditProductDialog({
 
               {categoriesError && (
                 <div className="mt-1 flex items-center justify-between gap-2">
-                  <p className="text-xs text-red-600">{categoriesError}</p>
+                  <p id="edit-product-category-error" className="text-xs text-red-600">{categoriesError}</p>
                   <button
                     type="button"
                     onClick={onRetryCategories}
